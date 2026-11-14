@@ -54,6 +54,8 @@ O trigger da migration rejeita tentativas de inserir ou alterar `is_admin` pelas
 - A confirmação permite revisar título e corpo respeitando `NEXT_PUBLIC_NOTIFICATION_TITLE_LIMIT`/`NEXT_PUBLIC_NOTIFICATION_BODY_LIMIT`; os defaults do exemplo devem ser alinhados com os limites efetivos documentados pela API antes do deploy.
 - O título oferece sugestões selecionáveis, como “Saiba mais!”, “Veja todas as perspectivas”, “Entenda o que está acontecendo” e “Confira os principais detalhes”. O corpo é preenchido com o título completo da matéria e fica somente leitura. Se esse título ultrapassar o limite de corpo configurado, o painel bloqueia o envio em vez de truncar o texto.
 - A audiência é fixa: todos os tokens de dispositivo ativos registrados no app, sem segmentação por pessoa ou status Premium.
+- O botão flutuante `+` abre o composer de campanhas promocionais, com audiência `registered_non_premium` ou `anonymous_devices`, títulos sugeridos e templates para as ofertas de R$ 2,90 e cupom BLACKPRISMA. O frontend chama `POST /notifications/admin/campaigns` e consulta `GET /notifications/admin/campaigns/{campaign_id}`. **Essas rotas e a segmentação server-side ainda precisam ser implementadas na API antes de qualquer disparo**; não reutilize o broadcast editorial para segmentar destinatários. O contrato detalhado está em `docs/PROMPT_COPILOT_API_PROMOTIONAL_CAMPAIGNS.md`.
+- O tema claro/escuro pode ser alternado pelo controle flutuante e a escolha fica salva localmente. A lista editorial acumula páginas pelo botão “Carregar mais”.
 - A imagem é selecionada pelo worker a partir de até três sujeitos centrais sugeridos pela IA e da primeira correspondência ativa no catálogo.
 - A aba **Imagens** usa `GET /notifications/admin/images?entity_type=public_figure|institution|topic`. Esse endpoint precisa existir na API Spectrum: validar o JWT e `user_profiles.is_admin` no servidor, consultar `public.topic_image_assets` com credencial privada/service role, filtrar `is_active = true` e a validade (`valid_from`/`valid_until`), e devolver `{ assets: [{ id, entity_key, display_name, image_url, license_name, attribution }] }`. A tabela tem RLS restritiva e não deve ser consultada diretamente pelo navegador. O endpoint não está implementado neste repositório.
 - Cada confirmação cria um `Idempotency-Key` novo. Em erro/timeout, “Repetir a mesma solicitação” conserva o mesmo corpo e chave; não inicie outra confirmação para repetir a mesma ação.
@@ -66,7 +68,7 @@ O trigger da migration rejeita tentativas de inserir ou alterar `is_admin` pelas
 
 Os testes de integração da API devem verificar validação do JWT, consulta de `user_profiles.is_admin` e idempotência. HTTP 403 e prevenção de duplicidade são responsabilidades da API Spectrum; não podem ser garantidos somente pelo frontend.
 
-O prompt para instruir o Copilot no repositório da API da VPS está em `docs/PROMPT_COPILOT_API_ADMIN_NOTIFICATIONS.md`.
+Os prompts para instruir o Copilot no repositório da API da VPS estão em `docs/PROMPT_COPILOT_API_ADMIN_NOTIFICATIONS.md` e `docs/PROMPT_COPILOT_API_PROMOTIONAL_CAMPAIGNS.md`.
 
 ### Checklist de teste ponta a ponta
 
@@ -76,10 +78,11 @@ Execute em um ambiente de homologação com uma conta criada manualmente e tópi
 2. **Login/logout:** entre com conta válida; confirme listagem e que logout retorna à tela de login e limpa o conteúdo.
 3. **Sessão expirada:** revogue/expire a sessão e provoque uma chamada; HTTP 401 deve encerrar a sessão local e voltar ao login.
 4. **Admin:** use uma conta com `is_admin=false`; o RPC deve negar acesso, a interface não deve listar tópicos e os endpoints devem responder 403 mesmo se chamados diretamente. Repita com `is_admin=true`.
-5. **Lista, pesquisa e paginação:** confira loading, vazio, erro HTTP/retry, busca por texto e navegação entre páginas de 25 resultados.
+5. **Lista, pesquisa e paginação:** confira loading, vazio, erro HTTP/retry, busca por texto e carregamento incremental dos próximos 25 resultados.
 6. **Confirmação:** selecione tópico, revise título/corpo, confirme audiência fixa e regras de imagem; confira os limites sincronizados com a API.
 7. **Clique duplo/retry:** clique confirmar rapidamente e confira que há uma única requisição ativa. Simule timeout e use repetir; o `Idempotency-Key` e corpo devem ser os mesmos. Envie nova ação intencional e confira chave nova.
 8. **Dispatch:** valide HTTP 202, polling, transições `queued`/`sending`/`sent` ou `failed`, contagens e receipts; feche/navegue e confirme cancelamento do polling.
 9. **Privacidade:** inspecione respostas, console, storage e tela; nenhum destinatário individual, token Expo, service role ou segredo deve aparecer.
+10. **Campanhas promocionais:** valide os dois públicos, textos/templates, limites, idempotência e polling somente depois que os endpoints segmentados estiverem implementados e cobertos por testes na API. Até lá, espere erro de rota e não faça disparos de produção.
 
 A validação automatizada neste repositório cobre lint e build. Os passos acima exigem credenciais e API Spectrum reais/homologação; não foram executados automaticamente neste workspace.

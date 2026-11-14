@@ -15,6 +15,9 @@ type ImageAsset = { id: string; displayName: string; imageUrl: string; entityKey
 type ImageCacheEntry = { assets: ImageAsset[]; cachedAt: number };
 type DispatchStatus = { id: string; state: string; accepted: number | null; rejected: number | null; receipts: string | null; error: string | null };
 type DispatchRequest = { topicId: string; title: string; body: string; idempotencyKey: string };
+type CampaignAudience = "registered_non_premium" | "anonymous_devices";
+type CampaignRequest = { title: string; body: string; audience: CampaignAudience; idempotencyKey: string };
+type Theme = "light" | "dark";
 type AdminAccess = "checking" | "allowed" | "denied" | "error";
 const PAGE_SIZE = 25;
 const SUMMARY_PREVIEW_LIMIT = 100;
@@ -192,6 +195,17 @@ const TITLE_SUGGESTIONS = [
   "📰 Acompanhe essa história",
   "🔎 Entenda os fatos",
 ];
+const PROMO_TITLE_SUGGESTIONS = [
+  "🎁 Conheça o Prisma Premium",
+  "✨ Experimente o Premium",
+  "📰 Leia com mais contexto",
+  "🔎 Descubra o Prisma Premium",
+  "📚 Acesse sua experiência completa",
+];
+const PROMO_BODY_TEMPLATES = [
+  { label: "Oferta de novembro", body: "Somente até novembro: 1 mês sai por R$ 2,90. Aproveite para conhecer o Prisma Premium." },
+  { label: "Cupom BLACKPRISMA", body: "Experimente 7 dias grátis com o cupom BLACKPRISMA e conheça o Prisma Premium." },
+];
 
 function apiBaseUrl() { return (process.env.NEXT_PUBLIC_SPECTRUM_API_URL ?? "").replace(/\/$/, ""); }
 function numberOrNull(value: unknown) { const number = Number(value); return Number.isFinite(number) ? number : null; }
@@ -271,7 +285,7 @@ function readImageAssets(payload: unknown): ImageAsset[] {
 }
 function readDispatchStatus(payload: Record<string, unknown>): DispatchStatus {
   const receipts = payload.receipts_status ?? payload.receipt_status ?? payload.receipts;
-  return { id: String(payload.dispatch_id ?? payload.id ?? ""), state: String(payload.state ?? payload.status ?? "queued").toLowerCase(), accepted: numberOrNull(payload.accepted_count ?? payload.accepted), rejected: numberOrNull(payload.rejected_count ?? payload.rejected), receipts: typeof receipts === "string" ? receipts : receipts && typeof receipts === "object" ? String((receipts as Record<string, unknown>).status ?? "processing") : null, error: payload.error ? String(payload.error) : null };
+  return { id: String(payload.campaign_id ?? payload.dispatch_id ?? payload.id ?? ""), state: String(payload.state ?? payload.status ?? "queued").toLowerCase(), accepted: numberOrNull(payload.accepted_count ?? payload.accepted), rejected: numberOrNull(payload.rejected_count ?? payload.rejected), receipts: typeof receipts === "string" ? receipts : receipts && typeof receipts === "object" ? String((receipts as Record<string, unknown>).status ?? "processing") : null, error: payload.error ? String(payload.error) : null };
 }
 async function apiFetch(path: string, session: Session, init: RequestInit = {}) {
   const base = apiBaseUrl();
@@ -300,7 +314,7 @@ function formatDate(value: string | null) {
   const relativeAmount = date.getTime() > Date.now() ? amount : -amount;
   return new Intl.RelativeTimeFormat("pt-BR", { numeric: "always" }).format(relativeAmount, unit);
 }
-function Icon({ name, size = 18 }: { name: "spark" | "search" | "arrow" | "bell" | "logout" | "close" | "check" | "refresh" | "copy"; size?: number }) {
+function Icon({ name, size = 18 }: { name: "spark" | "search" | "arrow" | "bell" | "logout" | "close" | "check" | "refresh" | "copy" | "sun" | "moon" | "plus"; size?: number }) {
   const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true as const };
   const paths = {
     spark: <><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3Z" /><path d="m19 14 1 2.5 2.5 1-2.5 1L19 21l-1-2.5-2.5-1 2.5-1 1-2.5Z" /></>,
@@ -312,6 +326,9 @@ function Icon({ name, size = 18 }: { name: "spark" | "search" | "arrow" | "bell"
     check: <path d="m5 12 4 4L19 6" />,
     copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" /></>,
     refresh: <><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M5.6 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12.4-3" /></>,
+    sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></>,
+    moon: <path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z" />,
+    plus: <><path d="M12 5v14M5 12h14" /></>,
   };
   return <svg {...common}>{paths[name]}</svg>;
 }
@@ -323,6 +340,7 @@ export default function Home() {
   const [adminAccess, setAdminAccess] = useState<AdminAccess>("checking");
   const [adminCheckAttempt, setAdminCheckAttempt] = useState(0);
   const [quoteIndex, setQuoteIndex] = useState(0);
+  const [theme, setTheme] = useState<Theme>("light");
   const [email, setEmail] = useState(""); const [password, setPassword] = useState(""); const [authError, setAuthError] = useState(""); const [authBusy, setAuthBusy] = useState(false);
   const [topics, setTopics] = useState<Topic[]>([]); const [page, setPage] = useState(1); const [totalPages, setTotalPages] = useState(1); const [totalTopics, setTotalTopics] = useState(0);
   const [copiedTopicField, setCopiedTopicField] = useState<string | null>(null); const [copyTopicError, setCopyTopicError] = useState<string | null>(null);
@@ -334,8 +352,20 @@ export default function Home() {
   const [query, setQuery] = useState(""); const [activeQuery, setActiveQuery] = useState(""); const [loadingTopics, setLoadingTopics] = useState(false); const [topicsError, setTopicsError] = useState("");
   const [selected, setSelected] = useState<Topic | null>(null); const [editedTitle, setEditedTitle] = useState(""); const [editedBody, setEditedBody] = useState("");
   const [dispatchRequest, setDispatchRequest] = useState<DispatchRequest | null>(null); const [dispatchBusy, setDispatchBusy] = useState(false); const [dispatchStatus, setDispatchStatus] = useState<DispatchStatus | null>(null); const [dispatchError, setDispatchError] = useState(""); const [checkingStatus, setCheckingStatus] = useState(false);
+  const [showCampaignComposer, setShowCampaignComposer] = useState(false); const [campaignTitle, setCampaignTitle] = useState(PROMO_TITLE_SUGGESTIONS[0]); const [campaignBody, setCampaignBody] = useState(PROMO_BODY_TEMPLATES[0].body); const [campaignAudience, setCampaignAudience] = useState<CampaignAudience>("registered_non_premium"); const [campaignRequest, setCampaignRequest] = useState<CampaignRequest | null>(null); const [isCampaignDispatch, setIsCampaignDispatch] = useState(false);
   const currentSession = useRef<Session | null>(null); const statusAbort = useRef<AbortController | null>(null);
   const imageCache = useRef(new Map<string, ImageCacheEntry>()); const lastImageRefresh = useRef(imageRefresh);
+
+  useEffect(() => {
+    const savedTheme = window.localStorage.getItem("prisma-notif:theme");
+    if (savedTheme === "dark") {
+      const frame = window.requestAnimationFrame(() => setTheme("dark"));
+      return () => window.cancelAnimationFrame(frame);
+    }
+  }, []);
+  useEffect(() => {
+    window.localStorage.setItem("prisma-notif:theme", theme);
+  }, [theme]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -363,7 +393,7 @@ export default function Home() {
           setSession(nextSession); currentSession.current = nextSession;
           if (previousUserId !== nextUserId) {
             setAdminAccess("checking");
-            if (!nextSession) { clearTopicCache(); setTopics([]); setSelected(null); setDispatchStatus(null); setDispatchRequest(null); imageCache.current.clear(); setImageAssets([]); }
+            if (!nextSession) { clearTopicCache(); setTopics([]); setSelected(null); setDispatchStatus(null); setDispatchRequest(null); setShowCampaignComposer(false); setCampaignRequest(null); setIsCampaignDispatch(false); imageCache.current.clear(); setImageAssets([]); }
           }
         });
         unsubscribe = () => listener.subscription.unsubscribe();
@@ -398,18 +428,19 @@ export default function Home() {
   const fetchTopics = useCallback(async (targetPage: number, search: string, activeSession: Session, forceRefresh = false) => {
     const cached = readTopicCache(activeSession.user.id, targetPage, search);
     if (cached) {
-      setTopics(cached.topics); setPage(cached.page); setTotalPages(cached.totalPages); setTotalTopics(cached.total);
+      setTopics((current) => targetPage > 1 ? [...current, ...cached.topics.filter((topic) => !current.some((item) => item.id === topic.id))] : cached.topics); setPage(cached.page); setTotalPages(cached.totalPages); setTotalTopics(cached.total);
       setLoadingTopics(false); setTopicsError("");
       if (!forceRefresh) return;
     } else {
-      setTopics([]); setTotalPages(1); setTotalTopics(0); setLoadingTopics(true);
+      if (targetPage === 1) { setTopics([]); setTotalPages(1); setTotalTopics(0); }
+      setLoadingTopics(true);
     }
     setTopicsError("");
     try {
       const params = new URLSearchParams({ page: String(targetPage), page_size: String(PAGE_SIZE), search });
       const response = await apiFetch(`/notifications/admin/topics?${params}`, activeSession);
       const result = readTopicPage(await response.json() as Record<string, unknown>, targetPage);
-      setTopics(result.topics); setPage(result.page); setTotalPages(result.totalPages); setTotalTopics(result.total);
+      setTopics((current) => targetPage > 1 ? [...current, ...result.topics.filter((topic) => !current.some((item) => item.id === topic.id))] : result.topics); setPage(result.page); setTotalPages(result.totalPages); setTotalTopics(result.total);
       writeTopicCache(activeSession.user.id, targetPage, search, result);
     } catch (error) { setTopicsError(error instanceof Error ? error.message : "Não foi possível carregar os tópicos."); }
     finally { setLoadingTopics(false); }
@@ -460,7 +491,8 @@ export default function Home() {
     const poll = async () => {
       try {
         const activeSession = currentSession.current; if (!activeSession) return;
-        const response = await apiFetch(`/notifications/admin/dispatches/${encodeURIComponent(dispatchStatus.id)}`, activeSession, { signal: controller.signal });
+        const statusPath = isCampaignDispatch ? `/notifications/admin/campaigns/${encodeURIComponent(dispatchStatus.id)}` : `/notifications/admin/dispatches/${encodeURIComponent(dispatchStatus.id)}`;
+        const response = await apiFetch(statusPath, activeSession, { signal: controller.signal });
         const next = readDispatchStatus(await response.json() as Record<string, unknown>); if (!cancelled) setDispatchStatus(next);
       } catch (error) { if (!cancelled && !controller.signal.aborted) setDispatchError(error instanceof Error ? error.message : "Não foi possível consultar o envio."); }
       finally { if (!cancelled) setCheckingStatus(false); }
@@ -468,7 +500,7 @@ export default function Home() {
     const initialPoll = setTimeout(() => { setCheckingStatus(true); void poll(); }, 0);
     const timer = setInterval(() => { setCheckingStatus(true); void poll(); }, 3000);
     return () => { cancelled = true; clearTimeout(initialPoll); clearInterval(timer); controller.abort(); if (statusAbort.current === controller) statusAbort.current = null; };
-  }, [session, adminAccess, dispatchStatus?.id, dispatchStatus?.state]);
+  }, [session, adminAccess, dispatchStatus?.id, dispatchStatus?.state, isCampaignDispatch]);
 
   const selectedTopic = useMemo(() => topics.find((topic) => topic.id === selected?.id) ?? selected, [topics, selected]);
   const filteredImageAssets = useMemo(() => {
@@ -483,11 +515,11 @@ export default function Home() {
   }
   async function handleLogout() { await getSupabaseBrowserClient().auth.signOut(); setAuthError(""); }
   function handleSearch(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setPage(1); setActiveQuery(query.trim()); }
-  function chooseTopic(topic: Topic) { setSelected(topic); setEditedTitle(TITLE_SUGGESTIONS[0].slice(0, TITLE_LIMIT)); setEditedBody(topic.title); setDispatchStatus(null); setDispatchRequest(null); setDispatchError(""); }
-  function closeReview() { setSelected(null); setDispatchRequest(null); setDispatchStatus(null); setDispatchError(""); statusAbort.current?.abort(); }
+  function chooseTopic(topic: Topic) { setSelected(topic); setShowCampaignComposer(false); setIsCampaignDispatch(false); setEditedTitle(TITLE_SUGGESTIONS[0].slice(0, TITLE_LIMIT)); setEditedBody(topic.title); setDispatchStatus(null); setDispatchRequest(null); setDispatchError(""); }
+  function closeReview() { setSelected(null); setDispatchRequest(null); setDispatchStatus(null); setDispatchError(""); setIsCampaignDispatch(false); statusAbort.current?.abort(); }
   async function submitDispatch(request: DispatchRequest) {
     const activeSession = currentSession.current; if (!activeSession || dispatchBusy) return;
-    setDispatchBusy(true); setDispatchError(""); setDispatchRequest(request);
+    setDispatchBusy(true); setDispatchError(""); setDispatchRequest(request); setIsCampaignDispatch(false);
     try {
       const response = await apiFetch("/notifications/admin/dispatches", activeSession, { method: "POST", headers: { "Idempotency-Key": request.idempotencyKey }, body: JSON.stringify({ topic_id: request.topicId, title: request.title, body: request.body }) });
       const status = readDispatchStatus(await response.json() as Record<string, unknown>);
@@ -499,6 +531,29 @@ export default function Home() {
   function beginDispatch() {
     if (!selectedTopic || dispatchBusy || !editedTitle.trim() || !editedBody.trim()) return;
     void submitDispatch({ topicId: selectedTopic.id, title: editedTitle.trim(), body: editedBody.trim(), idempotencyKey: crypto.randomUUID() });
+  }
+  function openCampaignComposer() {
+    setCampaignTitle(PROMO_TITLE_SUGGESTIONS[0].slice(0, TITLE_LIMIT)); setCampaignBody(PROMO_BODY_TEMPLATES[0].body); setCampaignAudience("registered_non_premium"); setCampaignRequest(null); setDispatchStatus(null); setDispatchError(""); setIsCampaignDispatch(true); setShowCampaignComposer(true);
+  }
+  function closeCampaignComposer() {
+    if (dispatchBusy) return;
+    setShowCampaignComposer(false); setCampaignRequest(null); setDispatchStatus(null); setDispatchError(""); statusAbort.current?.abort();
+  }
+  async function submitCampaign(request: CampaignRequest) {
+    const activeSession = currentSession.current;
+    if (!activeSession || dispatchBusy) return;
+    setDispatchBusy(true); setDispatchError(""); setCampaignRequest(request); setIsCampaignDispatch(true);
+    try {
+      const response = await apiFetch("/notifications/admin/campaigns", activeSession, { method: "POST", headers: { "Idempotency-Key": request.idempotencyKey }, body: JSON.stringify({ title: request.title, body: request.body, audience: request.audience }) });
+      const status = readDispatchStatus(await response.json() as Record<string, unknown>);
+      if (!status.id) throw new Error("A API aceitou a campanha, mas não retornou campaign_id.");
+      setDispatchStatus(status);
+    } catch (error) { setDispatchError(error instanceof Error ? error.message : "Falha ao solicitar a campanha."); }
+    finally { setDispatchBusy(false); }
+  }
+  function beginCampaign() {
+    if (dispatchBusy || !campaignTitle.trim() || !campaignBody.trim() || campaignBody.length > BODY_LIMIT) return;
+    void submitCampaign({ title: campaignTitle.trim(), body: campaignBody.trim(), audience: campaignAudience, idempotencyKey: crypto.randomUUID() });
   }
   async function copyImageUrl(asset: ImageAsset) {
     try {
@@ -540,7 +595,7 @@ export default function Home() {
   );
 
   return (
-    <main className="dashboard-shell">
+    <main className="dashboard-shell" data-theme={theme}>
       <aside className="sidebar"><Brand /><div className="sidebar-label">WORKSPACE</div><button className={`workspace-nav ${activeSection === "notifications" ? "nav-active" : ""}`} onClick={() => setActiveSection("notifications")}><span className="nav-icon"><Icon name="bell" /></span>Notificações</button><button className={`workspace-nav ${activeSection === "images" ? "nav-active" : ""}`} onClick={() => setActiveSection("images")}><span className="nav-icon">▧</span>Imagens</button><div className="sidebar-bottom"><div className="sidebar-tip" aria-label="Mensagem motivacional"><span className="tip-kicker"><i /> UMA IDEIA PARA HOJE</span><span className="tip-quote-mark" aria-hidden="true">“</span><p key={quoteIndex} className="tip-quote">{MOTIVATIONAL_QUOTES[quoteIndex]}</p><div className="tip-progress" aria-label={`Frase ${quoteIndex + 1} de ${MOTIVATIONAL_QUOTES.length}`}>{MOTIVATIONAL_QUOTES.map((quote, index) => <span key={quote} className={index === quoteIndex ? "tip-progress-active" : ""} />)}</div></div><div className="profile"><div className="avatar">{session.user.email?.trim().toLowerCase() === "gustavosantos.kng@gmail.com" ? <Image src={gustaPhoto} alt="Foto de Gustavo" width={32} height={32} className="profile-photo" /> : (session.user.email?.[0] ?? "P").toUpperCase()}</div><div className="profile-data"><strong>{session.user.email}</strong><span>Administrador</span></div><button className="icon-button logout-button" title="Sair" aria-label="Sair" onClick={handleLogout}><Icon name="logout" /></button></div></div></aside>
       <section className="main-content" id="topics"><header className="topbar"><div className="breadcrumb">Prisma News <span>/</span> <strong>{activeSection === "images" ? "Imagens" : "Notificações"}</strong></div><div className="mobile-sections"><button className={activeSection === "notifications" ? "mobile-section-active" : ""} onClick={() => setActiveSection("notifications")}>Notificações</button><button className={activeSection === "images" ? "mobile-section-active" : ""} onClick={() => setActiveSection("images")}>Imagens</button></div><button className="mobile-logout" onClick={handleLogout}><Icon name="logout" /> Sair</button><div className="topbar-tag"><span className="live-dot" /> AMBIENTE SEGURO</div></header>
         <div className="page-content">{activeSection === "images" ? <section className="images-page"><div className="page-heading"><div><p className="eyebrow muted">BIBLIOTECA EDITORIAL</p><h1>Imagens</h1><p className="page-intro">Catálogo curado de imagens com origem e direitos revisados.</p></div><div className="published-count"><span className="count-icon">▧</span><div><strong>{filteredImageAssets.length}</strong><span>{imageSearch.trim() ? "resultados" : "nesta categoria"}</span></div></div></div>
@@ -549,11 +604,11 @@ export default function Home() {
 <article className="image-asset-card" key={asset.id}><div className="image-preview"><Image src={asset.imageUrl} alt={asset.displayName} fill unoptimized sizes="(max-width: 700px) 100vw, (max-width: 1100px) 50vw, 33vw" referrerPolicy="no-referrer" /></div><div className="image-asset-info"><h2>{asset.displayName}</h2><p>{asset.attribution || asset.licenseName}</p><button className="button button-secondary copy-image-button" onClick={() => void copyImageUrl(asset)}>{copiedImageId === asset.id ? "Link copiado" : "Copiar link da imagem"}</button></div></article>))}
           </div>}
           <footer className="page-footer"><span>Prisma News <span>•</span> Painel interno</span><span>Uso de imagens conforme licença e atribuição cadastradas.</span></footer>
-        </section> : <><div className="page-heading"><div><p className="eyebrow muted">DISTRIBUIÇÃO EDITORIAL</p><h1>Notificações <span className="heading-spark">✳</span></h1><p className="page-intro">Escolha uma pauta publicada e leve-a até os leitores.</p></div><div className="published-count"><span className="count-icon"><Icon name="spark" /></span><div><strong>{totalTopics}</strong><span>pautas disponíveis</span></div></div></div>
-          <div className="section-heading"><div><h2>Pautas publicadas</h2><p>Conteúdos revisados e prontos para compartilhar.</p></div><form className="search-form" onSubmit={handleSearch}><Icon name="search" /><input aria-label="Buscar pautas" placeholder="Buscar pautas…" value={query} onChange={(event) => setQuery(event.target.value)} /><button type="submit">Buscar</button></form></div>
+        </section> : <>
+          <div className="section-heading"><div><h2>Assuntos em destaque</h2><p>Conteúdos revisados e prontos para compartilhar.</p></div><form className="search-form" onSubmit={handleSearch}><Icon name="search" /><input aria-label="Buscar pautas" placeholder="Buscar pautas…" value={query} onChange={(event) => setQuery(event.target.value)} /><button type="submit">Buscar</button></form></div>
           {topicsError && <div className="error-banner" role="alert"><span>{topicsError}</span><button className="text-button" onClick={() => session && void fetchTopics(page, activeQuery, session, true)}>Tentar novamente</button></div>}
-          {loadingTopics ? <div className="topic-loading" aria-live="polite"><span className="loader" /><span>Buscando pautas publicadas…</span></div> : topics.length === 0 ? <div className="empty-state"><span className="empty-icon"><Icon name="search" size={25} /></span><h3>{activeQuery ? "Nenhuma pauta encontrada" : "Ainda não há pautas por aqui"}</h3><p>{activeQuery ? "Tente ajustar sua busca ou limpe o campo." : "Pautas elegíveis aparecerão aqui quando forem publicadas."}</p>{activeQuery && <button className="button button-secondary" onClick={() => { setQuery(""); setActiveQuery(""); setPage(1); }}>Limpar busca</button>}</div> : <div className="topic-list">{topics.map((topic) => <article className="topic-card" key={topic.id}><div className="topic-date"><span className="date-mark" /><span>{formatDate(topic.publishedAt)}</span></div><h3>{topic.title}</h3><TopicSummary summary={topic.summary || "Sem resumo disponível."} />{topic.spectrumCounts && <SpectrumRuler title={topic.title} counts={topic.spectrumCounts} />}<div className="topic-card-actions"><div className="topic-copy-actions"><button type="button" className="topic-copy-button" onClick={() => void copyTopicField(topic, "title")} aria-label={copiedTopicField === `${topic.id}:title` ? "Título copiado" : `Copiar título: ${topic.title}`} title="Copiar título"><Icon name={copiedTopicField === `${topic.id}:title` ? "check" : "copy"} size={14} /><span>título</span></button><button type="button" className="topic-copy-button" onClick={() => void copyTopicField(topic, "summary")} disabled={!topic.summary} aria-label={copiedTopicField === `${topic.id}:summary` ? "Sumário copiado" : `Copiar sumário: ${topic.title}`} title="Copiar sumário"><Icon name={copiedTopicField === `${topic.id}:summary` ? "check" : "copy"} size={14} /><span>sumário</span></button></div>{copyTopicError?.startsWith(`${topic.id}:`) && <span className="topic-copy-error" role="status">Falha ao copiar</span>}<div className="topic-footer"><span className="article-count"><span className="article-dot" />{topic.articleCount} {topic.articleCount === 1 ? "artigo" : "artigos"}</span><button className="button button-select" onClick={() => chooseTopic(topic)}>Selecionar <Icon name="arrow" size={16} /></button></div></div></article>)}</div>}
-          {!loadingTopics && topics.length > 0 && <div className="pagination"><span>Página {page} de {totalPages}</span><div><button aria-label="Página anterior" disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>←</button><button aria-label="Próxima página" disabled={page >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))}>→</button></div></div>}
+          {loadingTopics && topics.length === 0 ? <div className="topic-loading" aria-live="polite"><span className="loader" /><span>Buscando pautas publicadas…</span></div> : topics.length === 0 ? <div className="empty-state"><span className="empty-icon"><Icon name="search" size={25} /></span><h3>{activeQuery ? "Nenhuma pauta encontrada" : "Ainda não há pautas por aqui"}</h3><p>{activeQuery ? "Tente ajustar sua busca ou limpe o campo." : "Pautas elegíveis aparecerão aqui quando forem publicadas."}</p>{activeQuery && <button className="button button-secondary" onClick={() => { setQuery(""); setActiveQuery(""); setPage(1); }}>Limpar busca</button>}</div> : <div className="topic-list">{topics.map((topic) => <article className="topic-card" key={topic.id}><div className="topic-date"><span className="date-mark" /><span>{formatDate(topic.publishedAt)}</span></div><h3>{topic.title}</h3><TopicSummary summary={topic.summary || "Sem resumo disponível."} />{topic.spectrumCounts && <SpectrumRuler title={topic.title} counts={topic.spectrumCounts} />}<div className="topic-card-actions"><div className="topic-copy-actions"><button type="button" className="topic-copy-button" onClick={() => void copyTopicField(topic, "title")} aria-label={copiedTopicField === `${topic.id}:title` ? "Título copiado" : `Copiar título: ${topic.title}`} title="Copiar título"><Icon name={copiedTopicField === `${topic.id}:title` ? "check" : "copy"} size={14} /><span>título</span></button><button type="button" className="topic-copy-button" onClick={() => void copyTopicField(topic, "summary")} disabled={!topic.summary} aria-label={copiedTopicField === `${topic.id}:summary` ? "Sumário copiado" : `Copiar sumário: ${topic.title}`} title="Copiar sumário"><Icon name={copiedTopicField === `${topic.id}:summary` ? "check" : "copy"} size={14} /><span>sumário</span></button></div>{copyTopicError?.startsWith(`${topic.id}:`) && <span className="topic-copy-error" role="status">Falha ao copiar</span>}<div className="topic-footer"><span className="article-count"><span className="article-dot" />{topic.articleCount} {topic.articleCount === 1 ? "artigo" : "artigos"}</span><button className="button button-select" onClick={() => chooseTopic(topic)}>Selecionar <Icon name="arrow" size={16} /></button></div></div></article>)}</div>}
+          {topics.length > 0 && page < totalPages && <div className="load-more-wrap"><button type="button" className="button button-secondary load-more-button" onClick={() => setPage((current) => current + 1)} disabled={loadingTopics}>{loadingTopics ? <><span className="small-spinner" /> Carregando…</> : <>Carregar mais <Icon name="arrow" /></>}</button><span>{topics.length} de {totalTopics} assuntos</span></div>}
           <footer className="page-footer"><span>Prisma News <span>•</span> Painel interno</span><span>Seleção editorial, distribuição responsável.</span></footer></>}
         </div>
       </section>
@@ -563,7 +618,20 @@ export default function Home() {
           <div className="audience-note"><span className="audience-icon"><Icon name="bell" size={17} /></span><div><strong>Audiência: todos os dispositivos ativos</strong><p>O envio alcança todos os tokens de dispositivo ativos registrados no app. Não há segmentação por pessoa ou status Premium.</p></div></div><div className="image-note"><span>✳</span><p>A imagem é escolhida automaticamente: a IA sugere até três sujeitos centrais e o sistema usa a primeira correspondência ativa do catálogo.</p></div>
           {dispatchError && <div className="inline-error dispatch-error" role="alert"><span>{dispatchError}</span>{dispatchRequest && <button className="text-button" disabled={dispatchBusy} onClick={() => void submitDispatch(dispatchRequest)}>Repetir a mesma solicitação</button>}</div>}
           <div className="modal-actions"><button className="button button-secondary" onClick={closeReview} disabled={dispatchBusy}>Cancelar</button><button className="button button-primary" onClick={beginDispatch} disabled={dispatchBusy || Boolean(dispatchRequest) || !editedTitle.trim() || !editedBody.trim() || editedBody.length > BODY_LIMIT}>{dispatchBusy ? <><span className="small-spinner" /> Solicitando…</> : <>Confirmar envio <Icon name="arrow" /></>}</button></div>
-        </> : <div className="dispatch-result"><div className={`status-illustration status-${dispatchStatus.state}`}><Icon name={TERMINAL_STATES.has(dispatchStatus.state) ? dispatchStatus.state === "sent" ? "check" : "close" : "refresh"} size={25} /></div><p className="eyebrow muted">ACOMPANHAMENTO DO ENVIO</p><h3>{dispatchStatus.state === "queued" ? "Na fila para envio" : dispatchStatus.state === "sending" ? "Envio em andamento" : dispatchStatus.state === "sent" ? "Envio concluído" : dispatchStatus.state === "failed" ? "Não foi possível concluir" : `Estado: ${dispatchStatus.state}`}</h3><p className="result-topic">{selectedTopic.title}</p><div className="status-track"><span className={dispatchStatus.state !== "failed" ? "step-done" : "step-failed"}><i />Solicitação recebida</span><span className={["sending", "sent"].includes(dispatchStatus.state) ? "step-done" : dispatchStatus.state === "failed" ? "step-failed" : ""}><i />Processamento</span><span className={dispatchStatus.state === "sent" ? "step-done" : dispatchStatus.state === "failed" ? "step-failed" : ""}><i />Envio ao Expo</span></div><div className="count-grid"><div><strong>{dispatchStatus.accepted ?? "—"}</strong><span>Aceitos pelo Expo</span></div><div><strong>{dispatchStatus.rejected ?? "—"}</strong><span>Rejeitados</span></div><div><strong>{dispatchStatus.receipts ?? (checkingStatus ? "Consultando" : "Pendente")}</strong><span>Estado dos receipts</span></div></div>{dispatchStatus.error && <p className="inline-error" role="alert">{dispatchStatus.error}</p>}<p className="delivery-disclaimer">Aceitação pelo Expo não confirma que a notificação foi exibida no aparelho.</p>{dispatchError && <div className="inline-error" role="alert">{dispatchError}</div>}{!TERMINAL_STATES.has(dispatchStatus.state) && <p className="polling-note"><span className="small-spinner" /> Atualização automática a cada 3 segundos</p>}<div className="modal-actions result-actions"><button className="button button-secondary" onClick={() => { if (session) void fetchTopics(page, activeQuery, session, true); }}>Atualizar pautas</button><button className="button button-primary" onClick={closeReview}>Concluir</button></div></div>}</section></div>}
+        </> : <div className="dispatch-result"><div className={`status-illustration status-${dispatchStatus.state}`}><Icon name={TERMINAL_STATES.has(dispatchStatus.state) ? dispatchStatus.state === "sent" ? "check" : "close" : "refresh"} size={25} /></div><p className="eyebrow muted">ACOMPANHAMENTO DO ENVIO</p><h3>{dispatchStatus.state === "queued" ? "Na fila para envio" : dispatchStatus.state === "sending" ? "Envio em andamento" : dispatchStatus.state === "sent" ? "Envio concluído" : dispatchStatus.state === "failed" ? "Não foi possível concluir" : `Estado: ${dispatchStatus.state}`}</h3><p className="result-topic">{selectedTopic.title}</p><div className="status-track"><span className={dispatchStatus.state !== "failed" ? "step-done" : "step-failed"}><i />Solicitação recebida</span><span className={["sending", "sent"].includes(dispatchStatus.state) ? "step-done" : dispatchStatus.state === "failed" ? "step-failed" : ""}><i />Processamento</span><span className={dispatchStatus.state === "sent" ? "step-done" : dispatchStatus.state === "failed" ? "step-failed" : ""}><i />Envio ao Expo</span></div><div className="count-grid"><div><strong>{dispatchStatus.accepted ?? "—"}</strong><span>Aceitos pelo Expo</span></div><div><strong>{dispatchStatus.rejected ?? "—"}</strong><span>Rejeitados</span></div><div><strong>{dispatchStatus.receipts ?? (checkingStatus ? "Consultando" : "Pendente")}</strong><span>Estado dos receipts</span></div></div>{dispatchStatus.error && <p className="inline-error" role="alert">{dispatchStatus.error}</p>}<p className="delivery-disclaimer">Aceitação pelo Expo não confirma que a notificação foi exibida no aparelho.</p>{dispatchError && <div className="inline-error" role="alert">{dispatchError}</div>}{!TERMINAL_STATES.has(dispatchStatus.state) && <p className="polling-note"><span className="small-spinner" /> Atualização automática a cada 3 segundos</p>}<div className="modal-actions result-actions"><button className="button button-secondary" onClick={() => { if (session) void fetchTopics(page, activeQuery, session, true); }}>Atualizar pautas</button><button className="button button-primary" onClick={closeReview}>Concluir</button></div></div>}
+      </section></div>}
+      {showCampaignComposer && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !dispatchBusy) closeCampaignComposer(); }}><section className="review-modal campaign-modal" role="dialog" aria-modal="true" aria-labelledby="campaign-title"><header className="modal-header"><div><p className="eyebrow muted">CAMPANHA PROMOCIONAL</p><h2 id="campaign-title">Criar notificação</h2></div><button className="icon-button close-button" aria-label="Fechar" onClick={closeCampaignComposer} disabled={dispatchBusy}><Icon name="close" /></button></header>
+        {!dispatchStatus ? <>
+          <p className="campaign-intro">Personalize a mensagem e escolha a audiência. A API precisa aplicar a segmentação no servidor.</p>
+          <div className="edit-fields"><label htmlFor="campaign-title-field">Título <span>{campaignTitle.length}/{TITLE_LIMIT}</span></label><input id="campaign-title-field" maxLength={TITLE_LIMIT} readOnly={Boolean(campaignRequest)} value={campaignTitle} onChange={(event) => setCampaignTitle(event.target.value)} /><div className="title-suggestions" aria-label="Títulos sugeridos para campanha">{PROMO_TITLE_SUGGESTIONS.map((suggestion) => <button className={`suggestion-chip ${campaignTitle === suggestion.slice(0, TITLE_LIMIT) ? "suggestion-selected" : ""}`} type="button" key={suggestion} disabled={Boolean(campaignRequest)} onClick={() => setCampaignTitle(suggestion.slice(0, TITLE_LIMIT))}>{suggestion}</button>)}</div><label htmlFor="campaign-body">Descrição da promoção <span>{campaignBody.length}/{BODY_LIMIT}</span></label><textarea id="campaign-body" rows={3} maxLength={BODY_LIMIT} readOnly={Boolean(campaignRequest)} value={campaignBody} onChange={(event) => setCampaignBody(event.target.value)} /><div className="promo-templates" aria-label="Templates promocionais">{PROMO_BODY_TEMPLATES.map((template) => <button type="button" className="button button-secondary" key={template.label} disabled={Boolean(campaignRequest)} onClick={() => setCampaignBody(template.body)}>{template.label}</button>)}</div></div>
+          <fieldset className="campaign-audiences" disabled={Boolean(campaignRequest) || dispatchBusy}><legend>Enviar para</legend><label><input type="radio" name="campaign-audience" value="registered_non_premium" checked={campaignAudience === "registered_non_premium"} onChange={() => setCampaignAudience("registered_non_premium")} /><span><strong>Usuários cadastrados sem Premium</strong><small>Contas registradas com assinatura não Premium.</small></span></label><label><input type="radio" name="campaign-audience" value="anonymous_devices" checked={campaignAudience === "anonymous_devices"} onChange={() => setCampaignAudience("anonymous_devices")} /><span><strong>Dispositivos sem conta</strong><small>Tokens ativos que ainda não estão associados a uma conta.</small></span></label></fieldset>
+          <div className="audience-note"><span className="audience-icon"><Icon name="bell" size={17} /></span><div><strong>Segmentação protegida no servidor</strong><p>O painel envia apenas a categoria de audiência. A API deve selecionar destinatários elegíveis sem expor tokens de dispositivo.</p></div></div>
+          {dispatchError && <div className="inline-error dispatch-error" role="alert"><span>{dispatchError}</span>{campaignRequest && <button className="text-button" disabled={dispatchBusy} onClick={() => void submitCampaign(campaignRequest)}>Repetir a mesma solicitação</button>}</div>}
+          <div className="modal-actions"><button className="button button-secondary" onClick={closeCampaignComposer} disabled={dispatchBusy}>Cancelar</button><button className="button button-primary" onClick={beginCampaign} disabled={dispatchBusy || Boolean(campaignRequest) || !campaignTitle.trim() || !campaignBody.trim() || campaignBody.length > BODY_LIMIT}>{dispatchBusy ? <><span className="small-spinner" /> Solicitando…</> : <>Revisar e enviar <Icon name="arrow" /></>}</button></div>
+        </> : <div className="dispatch-result"><div className={`status-illustration status-${dispatchStatus.state}`}><Icon name={TERMINAL_STATES.has(dispatchStatus.state) ? dispatchStatus.state === "sent" ? "check" : "close" : "refresh"} size={25} /></div><p className="eyebrow muted">ACOMPANHAMENTO DA CAMPANHA</p><h3>{dispatchStatus.state === "queued" ? "Na fila para envio" : dispatchStatus.state === "sending" ? "Envio em andamento" : dispatchStatus.state === "sent" ? "Envio concluído" : dispatchStatus.state === "failed" ? "Não foi possível concluir" : `Estado: ${dispatchStatus.state}`}</h3><p className="result-topic">{campaignTitle}</p><div className="count-grid"><div><strong>{dispatchStatus.accepted ?? "—"}</strong><span>Aceitos pelo Expo</span></div><div><strong>{dispatchStatus.rejected ?? "—"}</strong><span>Rejeitados</span></div><div><strong>{dispatchStatus.receipts ?? (checkingStatus ? "Consultando" : "Pendente")}</strong><span>Estado dos receipts</span></div></div>{dispatchStatus.error && <p className="inline-error" role="alert">{dispatchStatus.error}</p>}<p className="delivery-disclaimer">Aceitação pelo Expo não confirma que a notificação foi exibida no aparelho.</p>{dispatchError && <div className="inline-error" role="alert">{dispatchError}</div>}{!TERMINAL_STATES.has(dispatchStatus.state) && <p className="polling-note"><span className="small-spinner" /> Atualização automática a cada 3 segundos</p>}<div className="modal-actions result-actions"><button className="button button-secondary" onClick={closeCampaignComposer}>Fechar</button></div></div>}
+      </section></div>}
+      {activeSection === "notifications" && <button type="button" className="floating-campaign-button" onClick={openCampaignComposer} aria-label="Criar notificação promocional" title="Criar notificação promocional"><Icon name="plus" size={25} /></button>}
+      <button type="button" className="theme-toggle-floating" onClick={() => setTheme((current) => current === "light" ? "dark" : "light")} aria-label={theme === "light" ? "Ativar tema escuro" : "Ativar tema claro"} aria-pressed={theme === "dark"}><Icon name={theme === "light" ? "moon" : "sun"} /><span>{theme === "light" ? "Tema escuro" : "Tema claro"}</span></button>
     </main>
   );
 }
