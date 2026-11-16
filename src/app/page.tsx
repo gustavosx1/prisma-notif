@@ -16,7 +16,7 @@ type ImageCacheEntry = { assets: ImageAsset[]; cachedAt: number };
 type DispatchStatus = { id: string; state: string; accepted: number | null; rejected: number | null; receipts: string | null; error: string | null };
 type DispatchRequest = { topicId: string; title: string; body: string; idempotencyKey: string };
 type CampaignAudience = "registered_non_premium" | "anonymous_devices";
-type CampaignRequest = { title: string; body: string; audience: CampaignAudience; idempotencyKey: string };
+type CampaignRequest = { title: string; body: string; audiences: CampaignAudience[]; idempotencyKey: string };
 type Theme = "light" | "dark";
 type AdminAccess = "checking" | "allowed" | "denied" | "error";
 const PAGE_SIZE = 25;
@@ -203,7 +203,7 @@ const PROMO_TITLE_SUGGESTIONS = [
   "📚 Acesse sua experiência completa",
 ];
 const PROMO_BODY_TEMPLATES = [
-  { label: "Oferta de novembro", body: "Somente até novembro: 1 mês sai por R$ 2,90. Aproveite para conhecer o Prisma Premium." },
+  { label: "Oferta de novembro", body: "Somente até novembro: o 1° mês da assinatura sai por R$ 2,90. Aproveite para conhecer o Prisma Premium." },
   { label: "Cupom BLACKPRISMA", body: "Experimente 7 dias grátis com o cupom BLACKPRISMA e conheça o Prisma Premium." },
 ];
 
@@ -352,7 +352,7 @@ export default function Home() {
   const [query, setQuery] = useState(""); const [activeQuery, setActiveQuery] = useState(""); const [loadingTopics, setLoadingTopics] = useState(false); const [topicsError, setTopicsError] = useState("");
   const [selected, setSelected] = useState<Topic | null>(null); const [editedTitle, setEditedTitle] = useState(""); const [editedBody, setEditedBody] = useState("");
   const [dispatchRequest, setDispatchRequest] = useState<DispatchRequest | null>(null); const [dispatchBusy, setDispatchBusy] = useState(false); const [dispatchStatus, setDispatchStatus] = useState<DispatchStatus | null>(null); const [dispatchError, setDispatchError] = useState(""); const [checkingStatus, setCheckingStatus] = useState(false);
-  const [showCampaignComposer, setShowCampaignComposer] = useState(false); const [campaignTitle, setCampaignTitle] = useState(PROMO_TITLE_SUGGESTIONS[0]); const [campaignBody, setCampaignBody] = useState(PROMO_BODY_TEMPLATES[0].body); const [campaignAudience, setCampaignAudience] = useState<CampaignAudience>("registered_non_premium"); const [campaignRequest, setCampaignRequest] = useState<CampaignRequest | null>(null); const [isCampaignDispatch, setIsCampaignDispatch] = useState(false);
+  const [showCampaignComposer, setShowCampaignComposer] = useState(false); const [campaignTitle, setCampaignTitle] = useState(PROMO_TITLE_SUGGESTIONS[0]); const [campaignBody, setCampaignBody] = useState(PROMO_BODY_TEMPLATES[0].body); const [campaignAudiences, setCampaignAudiences] = useState<CampaignAudience[]>(["registered_non_premium", "anonymous_devices"]); const [campaignRequest, setCampaignRequest] = useState<CampaignRequest | null>(null); const [isCampaignDispatch, setIsCampaignDispatch] = useState(false);
   const currentSession = useRef<Session | null>(null); const statusAbort = useRef<AbortController | null>(null);
   const imageCache = useRef(new Map<string, ImageCacheEntry>()); const lastImageRefresh = useRef(imageRefresh);
 
@@ -533,7 +533,7 @@ export default function Home() {
     void submitDispatch({ topicId: selectedTopic.id, title: editedTitle.trim(), body: editedBody.trim(), idempotencyKey: crypto.randomUUID() });
   }
   function openCampaignComposer() {
-    setCampaignTitle(PROMO_TITLE_SUGGESTIONS[0].slice(0, TITLE_LIMIT)); setCampaignBody(PROMO_BODY_TEMPLATES[0].body); setCampaignAudience("registered_non_premium"); setCampaignRequest(null); setDispatchStatus(null); setDispatchError(""); setIsCampaignDispatch(true); setShowCampaignComposer(true);
+    setCampaignTitle(PROMO_TITLE_SUGGESTIONS[0].slice(0, TITLE_LIMIT)); setCampaignBody(PROMO_BODY_TEMPLATES[0].body); setCampaignAudiences(["registered_non_premium", "anonymous_devices"]); setCampaignRequest(null); setDispatchStatus(null); setDispatchError(""); setIsCampaignDispatch(true); setShowCampaignComposer(true);
   }
   function closeCampaignComposer() {
     if (dispatchBusy) return;
@@ -544,7 +544,7 @@ export default function Home() {
     if (!activeSession || dispatchBusy) return;
     setDispatchBusy(true); setDispatchError(""); setCampaignRequest(request); setIsCampaignDispatch(true);
     try {
-      const response = await apiFetch("/notifications/admin/campaigns", activeSession, { method: "POST", headers: { "Idempotency-Key": request.idempotencyKey }, body: JSON.stringify({ title: request.title, body: request.body, audience: request.audience }) });
+      const response = await apiFetch("/notifications/admin/campaigns", activeSession, { method: "POST", headers: { "Idempotency-Key": request.idempotencyKey }, body: JSON.stringify({ title: request.title, body: request.body, audiences: request.audiences }) });
       const status = readDispatchStatus(await response.json() as Record<string, unknown>);
       if (!status.id) throw new Error("A API aceitou a campanha, mas não retornou campaign_id.");
       setDispatchStatus(status);
@@ -552,8 +552,8 @@ export default function Home() {
     finally { setDispatchBusy(false); }
   }
   function beginCampaign() {
-    if (dispatchBusy || !campaignTitle.trim() || !campaignBody.trim() || campaignBody.length > BODY_LIMIT) return;
-    void submitCampaign({ title: campaignTitle.trim(), body: campaignBody.trim(), audience: campaignAudience, idempotencyKey: crypto.randomUUID() });
+    if (dispatchBusy || campaignAudiences.length === 0 || !campaignTitle.trim() || !campaignBody.trim() || campaignBody.length > BODY_LIMIT) return;
+    void submitCampaign({ title: campaignTitle.trim(), body: campaignBody.trim(), audiences: campaignAudiences, idempotencyKey: crypto.randomUUID() });
   }
   async function copyImageUrl(asset: ImageAsset) {
     try {
@@ -624,10 +624,10 @@ export default function Home() {
         {!dispatchStatus ? <>
           <p className="campaign-intro">Personalize a mensagem e escolha a audiência. A API precisa aplicar a segmentação no servidor.</p>
           <div className="edit-fields"><label htmlFor="campaign-title-field">Título <span>{campaignTitle.length}/{TITLE_LIMIT}</span></label><input id="campaign-title-field" maxLength={TITLE_LIMIT} readOnly={Boolean(campaignRequest)} value={campaignTitle} onChange={(event) => setCampaignTitle(event.target.value)} /><div className="title-suggestions" aria-label="Títulos sugeridos para campanha">{PROMO_TITLE_SUGGESTIONS.map((suggestion) => <button className={`suggestion-chip ${campaignTitle === suggestion.slice(0, TITLE_LIMIT) ? "suggestion-selected" : ""}`} type="button" key={suggestion} disabled={Boolean(campaignRequest)} onClick={() => setCampaignTitle(suggestion.slice(0, TITLE_LIMIT))}>{suggestion}</button>)}</div><label htmlFor="campaign-body">Descrição da promoção <span>{campaignBody.length}/{BODY_LIMIT}</span></label><textarea id="campaign-body" rows={3} maxLength={BODY_LIMIT} readOnly={Boolean(campaignRequest)} value={campaignBody} onChange={(event) => setCampaignBody(event.target.value)} /><div className="promo-templates" aria-label="Templates promocionais">{PROMO_BODY_TEMPLATES.map((template) => <button type="button" className="button button-secondary" key={template.label} disabled={Boolean(campaignRequest)} onClick={() => setCampaignBody(template.body)}>{template.label}</button>)}</div></div>
-          <fieldset className="campaign-audiences" disabled={Boolean(campaignRequest) || dispatchBusy}><legend>Enviar para</legend><label><input type="radio" name="campaign-audience" value="registered_non_premium" checked={campaignAudience === "registered_non_premium"} onChange={() => setCampaignAudience("registered_non_premium")} /><span><strong>Usuários cadastrados sem Premium</strong><small>Contas registradas com assinatura não Premium.</small></span></label><label><input type="radio" name="campaign-audience" value="anonymous_devices" checked={campaignAudience === "anonymous_devices"} onChange={() => setCampaignAudience("anonymous_devices")} /><span><strong>Dispositivos sem conta</strong><small>Tokens ativos que ainda não estão associados a uma conta.</small></span></label></fieldset>
-          <div className="audience-note"><span className="audience-icon"><Icon name="bell" size={17} /></span><div><strong>Segmentação protegida no servidor</strong><p>O painel envia apenas a categoria de audiência. A API deve selecionar destinatários elegíveis sem expor tokens de dispositivo.</p></div></div>
+          <fieldset className="campaign-audiences" disabled={Boolean(campaignRequest) || dispatchBusy}><legend>Enviar para <span>Você pode combinar os públicos</span></legend><label><input type="checkbox" name="campaign-audiences" value="registered_non_premium" checked={campaignAudiences.includes("registered_non_premium")} onChange={(event) => setCampaignAudiences((current) => event.target.checked ? [...current, "registered_non_premium"] : current.filter((audience) => audience !== "registered_non_premium"))} /><span><strong>Usuários cadastrados sem Premium</strong><small>Contas registradas com assinatura não Premium.</small></span></label><label><input type="checkbox" name="campaign-audiences" value="anonymous_devices" checked={campaignAudiences.includes("anonymous_devices")} onChange={(event) => setCampaignAudiences((current) => event.target.checked ? [...current, "anonymous_devices"] : current.filter((audience) => audience !== "anonymous_devices"))} /><span><strong>Dispositivos sem conta</strong><small>Tokens ativos que ainda não estão associados a uma conta.</small></span></label></fieldset>
+          <div className="audience-note"><span className="audience-icon"><Icon name="bell" size={17} /></span><div><strong>Os públicos selecionados serão combinados</strong><p>Ao marcar os dois, a API deve alcançar ambos sem duplicar destinatários e selecionar os dispositivos elegíveis no servidor.</p></div></div>
           {dispatchError && <div className="inline-error dispatch-error" role="alert"><span>{dispatchError}</span>{campaignRequest && <button className="text-button" disabled={dispatchBusy} onClick={() => void submitCampaign(campaignRequest)}>Repetir a mesma solicitação</button>}</div>}
-          <div className="modal-actions"><button className="button button-secondary" onClick={closeCampaignComposer} disabled={dispatchBusy}>Cancelar</button><button className="button button-primary" onClick={beginCampaign} disabled={dispatchBusy || Boolean(campaignRequest) || !campaignTitle.trim() || !campaignBody.trim() || campaignBody.length > BODY_LIMIT}>{dispatchBusy ? <><span className="small-spinner" /> Solicitando…</> : <>Revisar e enviar <Icon name="arrow" /></>}</button></div>
+          <div className="modal-actions"><button className="button button-secondary" onClick={closeCampaignComposer} disabled={dispatchBusy}>Cancelar</button><button className="button button-primary" onClick={beginCampaign} disabled={dispatchBusy || Boolean(campaignRequest) || campaignAudiences.length === 0 || !campaignTitle.trim() || !campaignBody.trim() || campaignBody.length > BODY_LIMIT}>{dispatchBusy ? <><span className="small-spinner" /> Solicitando…</> : <>Revisar e enviar <Icon name="arrow" /></>}</button></div>
         </> : <div className="dispatch-result"><div className={`status-illustration status-${dispatchStatus.state}`}><Icon name={TERMINAL_STATES.has(dispatchStatus.state) ? dispatchStatus.state === "sent" ? "check" : "close" : "refresh"} size={25} /></div><p className="eyebrow muted">ACOMPANHAMENTO DA CAMPANHA</p><h3>{dispatchStatus.state === "queued" ? "Na fila para envio" : dispatchStatus.state === "sending" ? "Envio em andamento" : dispatchStatus.state === "sent" ? "Envio concluído" : dispatchStatus.state === "failed" ? "Não foi possível concluir" : `Estado: ${dispatchStatus.state}`}</h3><p className="result-topic">{campaignTitle}</p><div className="count-grid"><div><strong>{dispatchStatus.accepted ?? "—"}</strong><span>Aceitos pelo Expo</span></div><div><strong>{dispatchStatus.rejected ?? "—"}</strong><span>Rejeitados</span></div><div><strong>{dispatchStatus.receipts ?? (checkingStatus ? "Consultando" : "Pendente")}</strong><span>Estado dos receipts</span></div></div>{dispatchStatus.error && <p className="inline-error" role="alert">{dispatchStatus.error}</p>}<p className="delivery-disclaimer">Aceitação pelo Expo não confirma que a notificação foi exibida no aparelho.</p>{dispatchError && <div className="inline-error" role="alert">{dispatchError}</div>}{!TERMINAL_STATES.has(dispatchStatus.state) && <p className="polling-note"><span className="small-spinner" /> Atualização automática a cada 3 segundos</p>}<div className="modal-actions result-actions"><button className="button button-secondary" onClick={closeCampaignComposer}>Fechar</button></div></div>}
       </section></div>}
       {activeSection === "notifications" && <button type="button" className="floating-campaign-button" onClick={openCampaignComposer} aria-label="Criar notificação promocional" title="Criar notificação promocional"><Icon name="plus" size={25} /></button>}

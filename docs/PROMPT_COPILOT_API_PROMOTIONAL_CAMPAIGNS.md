@@ -32,11 +32,11 @@ Body JSON estrito, sem campos adicionais:
 {
   "title": "🎁 Conheça o Prisma Premium",
   "body": "Experimente 7 dias grátis com o cupom BLACKPRISMA e conheça o Prisma Premium.",
-  "audience": "registered_non_premium"
+  "audiences": ["registered_non_premium", "anonymous_devices"]
 }
 ```
 
-`audience` aceita exclusivamente:
+`audiences` é uma lista obrigatória, não vazia, sem duplicatas e contendo um ou ambos os valores abaixo. Se ambos forem enviados, a campanha deve alcançar os dois segmentos na mesma solicitação:
 
 - `registered_non_premium`: contas registradas elegíveis cujo status Premium **não esteja ativo** no momento da validação.
 - `anonymous_devices`: dispositivos com token ativo e válido que ainda **não estejam associados a uma conta registrada**. Não incluir tokens de usuários identificados, nem inferir anonimato apenas pela falta de assinatura.
@@ -72,7 +72,7 @@ Proteger com o mesmo guard admin. Retornar apenas identificador, estado (`queued
 - `registered_non_premium`: derivar usuários registrados do banco e filtrar quem não tem Premium ativo segundo a regra oficial do app. Selecionar somente dispositivos ativos associados a esses usuários e respeitar preferências de push/opt-out existentes.
 - `anonymous_devices`: selecionar dispositivos ativos sem vínculo a usuário autenticado/cadastrado, respeitando preferências, exclusões, estado de token e regras de privacidade existentes. Se não for possível distinguir com segurança dispositivos anônimos dos registrados, falhar fechado e documentar o bloqueio; não enviar para todos os dispositivos como fallback.
 - Deduplicar tokens e impedir que dispositivos associados a contas Premium ou a contas registradas recebam a audiência anônima. Não revelar no response quantos usuários Premium existem.
-- Nunca alterar o endpoint broadcast editorial existente para entender `audience` ou aceitar segmentação enviada pelo cliente.
+- Nunca alterar o endpoint broadcast editorial existente para entender `audiences` ou aceitar segmentação enviada pelo cliente.
 
 ## Durabilidade, idempotência e operação
 
@@ -88,10 +88,10 @@ Use testes isolados com banco/serviços mockados ou fixtures, sem chamar Supabas
 
 1. Sem bearer, inválido/expirado, projeto/issuer inesperado: `401`, sem enqueue.
 2. Token válido sem `is_admin=true`, perfil ausente, flag false/NULL, erro/timeout do guard: `403` ou erro seguro fail-closed, sem enqueue.
-3. Admin válido: payload aceito para cada uma das duas audiências e status agregado consultável.
+3. Admin válido: payload aceito para cada audiência isolada e para ambas juntas; status agregado consultável.
 4. Audiência inválida/campo adicional/título ou corpo vazio/excedendo limite: `422`, sem enqueue.
 5. Não-admin não pode consultar status nem criar campanha.
-6. `registered_non_premium` exclui Premium ativo, usuários sem dispositivo elegível, opt-outs e tokens inválidos; `anonymous_devices` exclui qualquer dispositivo associado a conta e não inclui usuários Premium/registrados.
+6. `registered_non_premium` exclui Premium ativo, usuários sem dispositivo elegível, opt-outs e tokens inválidos; `anonymous_devices` exclui qualquer dispositivo associado a conta e não inclui usuários Premium/registrados. Com os dois públicos juntos, a campanha inclui ambos e deduplica tokens/dispositivos para garantir uma única notificação por destinatário.
 7. Upgrade para Premium, criação de conta ou opt-out ocorrido após criar dispatch mas antes do worker: revalidação impede envio incompatível, conforme regra do produto.
 8. Repetição concorrente idempotente envia uma vez; chave igual com payload diferente dá `409`.
 9. Auditoria/response/logs não contêm tokens, lista de destinatários, credenciais ou dados pessoais não necessários.
