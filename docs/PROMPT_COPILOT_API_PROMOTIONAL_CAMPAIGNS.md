@@ -1,6 +1,6 @@
 # Prompt para Copilot — campanhas promocionais segmentadas do Notification Studio
 
-Cole o prompt abaixo no Copilot Chat aberto no repositório da API Spectrum. O painel Notification Studio passa a oferecer campanhas para públicos não Premium, mas **este contrato precisa ser implementado e validado na API antes de habilitar envios em produção**. A audiência atual de `POST /notifications/admin/dispatches` permanece fixa e inalterada.
+Este documento descreve a integração do painel Notification Studio com a API Spectrum. O backend já informou que persiste `audiences` como lista, mas **recusa qualquer lista que inclua `anonymous_devices` com HTTP 422**, pois ainda não há classificação segura dos dispositivos sem conta. Portanto, o painel só deve solicitar `registered_non_premium`; não habilite nem tente contornar a restrição de dispositivos anônimos. A audiência atual de `POST /notifications/admin/dispatches` permanece fixa e inalterada.
 
 ---
 
@@ -32,14 +32,14 @@ Body JSON estrito, sem campos adicionais:
 {
   "title": "🎁 Conheça o Prisma Premium",
   "body": "Experimente 7 dias grátis com o cupom BLACKPRISMA e conheça o Prisma Premium.",
-  "audiences": ["registered_non_premium", "anonymous_devices"]
+  "audiences": ["registered_non_premium"]
 }
 ```
 
-`audiences` é uma lista obrigatória, não vazia, sem duplicatas e contendo um ou ambos os valores abaixo. Se ambos forem enviados, a campanha deve alcançar os dois segmentos na mesma solicitação:
+`audiences` é uma lista obrigatória, não vazia e sem duplicatas. **O painel envia somente `registered_non_premium`.** Embora o schema reconheça o valor `anonymous_devices`, o backend recusa requests que o incluam, inclusive em campanhas combinadas. Mantenha esse bloqueio até existir uma forma confiável de classificar dispositivos sem conta.
 
-- `registered_non_premium`: contas registradas elegíveis cujo status Premium **não esteja ativo** no momento da validação.
-- `anonymous_devices`: dispositivos com token ativo e válido que ainda **não estejam associados a uma conta registrada**. Não incluir tokens de usuários identificados, nem inferir anonimato apenas pela falta de assinatura.
+- `registered_non_premium`: contas registradas elegíveis cujo status Premium **não esteja ativo** no momento da validação. É a única audiência habilitada na interface.
+- `anonymous_devices`: indisponível; a API responde HTTP 422 quando esse valor é incluído. Não incluir tokens de usuários identificados, nem inferir anonimato apenas pela falta de assinatura.
 
 `title` e `body` devem ser strings não vazias, sem espaços apenas, e respeitar os limites de caracteres efetivamente usados pelo worker/app (atualmente configuráveis na interface por `NEXT_PUBLIC_NOTIFICATION_TITLE_LIMIT` e `NEXT_PUBLIC_NOTIFICATION_BODY_LIMIT`; confirmar os limites reais antes de fixá-los). Retornar erros de validação no formato usual da API, sem prosseguir com dispatch em payload inválido.
 
@@ -70,8 +70,8 @@ Proteger com o mesmo guard admin. Retornar apenas identificador, estado (`queued
 - Inspecionar o schema e a semântica real de Premium, cancelamento, expiração, período de tolerância e associação de token/dispositivo. Definir elegibilidade coerente com a regra atual do app; não criar tabela paralela nem definir como Premium alguém por metadado não confiável.
 - Revalidar audiência e elegibilidade imediatamente antes do envio no worker, se a fila introduzir atraso, para reduzir envio a pessoas que fizeram upgrade ou registraram conta depois da criação. Não armazenar snapshots inseguros de tokens em payloads acessíveis ao painel.
 - `registered_non_premium`: derivar usuários registrados do banco e filtrar quem não tem Premium ativo segundo a regra oficial do app. Selecionar somente dispositivos ativos associados a esses usuários e respeitar preferências de push/opt-out existentes.
-- `anonymous_devices`: selecionar dispositivos ativos sem vínculo a usuário autenticado/cadastrado, respeitando preferências, exclusões, estado de token e regras de privacidade existentes. Se não for possível distinguir com segurança dispositivos anônimos dos registrados, falhar fechado e documentar o bloqueio; não enviar para todos os dispositivos como fallback.
-- Deduplicar tokens e impedir que dispositivos associados a contas Premium ou a contas registradas recebam a audiência anônima. Não revelar no response quantos usuários Premium existem.
+- `anonymous_devices`: audiência bloqueada. Retornar HTTP 422 se solicitada até que o schema e as regras de privacidade permitam classificação confiável; não enviar para todos os dispositivos como fallback.
+- Não revelar no response quantos usuários Premium existem.
 - Nunca alterar o endpoint broadcast editorial existente para entender `audiences` ou aceitar segmentação enviada pelo cliente.
 
 ## Durabilidade, idempotência e operação
@@ -88,10 +88,10 @@ Use testes isolados com banco/serviços mockados ou fixtures, sem chamar Supabas
 
 1. Sem bearer, inválido/expirado, projeto/issuer inesperado: `401`, sem enqueue.
 2. Token válido sem `is_admin=true`, perfil ausente, flag false/NULL, erro/timeout do guard: `403` ou erro seguro fail-closed, sem enqueue.
-3. Admin válido: payload aceito para cada audiência isolada e para ambas juntas; status agregado consultável.
+3. Admin válido: payload com `registered_non_premium` aceito e status agregado consultável; payload contendo `anonymous_devices`, sozinho ou combinado, responde 422 sem enqueue.
 4. Audiência inválida/campo adicional/título ou corpo vazio/excedendo limite: `422`, sem enqueue.
 5. Não-admin não pode consultar status nem criar campanha.
-6. `registered_non_premium` exclui Premium ativo, usuários sem dispositivo elegível, opt-outs e tokens inválidos; `anonymous_devices` exclui qualquer dispositivo associado a conta e não inclui usuários Premium/registrados. Com os dois públicos juntos, a campanha inclui ambos e deduplica tokens/dispositivos para garantir uma única notificação por destinatário.
+6. `registered_non_premium` exclui Premium ativo, usuários sem dispositivo elegível, opt-outs e tokens inválidos; qualquer payload que inclua `anonymous_devices` é recusado por inteiro com 422, sem envio parcial ou fallback.
 7. Upgrade para Premium, criação de conta ou opt-out ocorrido após criar dispatch mas antes do worker: revalidação impede envio incompatível, conforme regra do produto.
 8. Repetição concorrente idempotente envia uma vez; chave igual com payload diferente dá `409`.
 9. Auditoria/response/logs não contêm tokens, lista de destinatários, credenciais ou dados pessoais não necessários.

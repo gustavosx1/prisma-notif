@@ -163,6 +163,14 @@
 .campaign-audiences span { display: grid; gap: 4px; }
 .campaign-audiences strong { color: #111827; font-size: 12px; }
 .campaign-audiences small { color: #6b7280; font-size: 11px; line-height: 1.45; }
+.campaign-audience-fixed { gap: 8px; }
+.campaign-audience-fixed > p { margin: 0; color: #374151; font-size: 12px; font-weight: 750; }
+.campaign-audience-fixed > div { display: grid; gap: 5px; }
+.campaign-audience-fixed > div strong { color: #111827; font-size: 13px; }
+.campaign-audience-fixed > div span { color: #6b7280; font-size: 11px; line-height: 1.5; }
+.dashboard-shell[data-theme="dark"] .campaign-audience-fixed > p,
+.dashboard-shell[data-theme="dark"] .campaign-audience-fixed > div strong { color: #f9fafb; }
+.dashboard-shell[data-theme="dark"] .campaign-audience-fixed > div span { color: #a1a1aa; }
 @media (max-width: 800px) {
   .floating-campaign-button { right: 17px; bottom: calc(18px + env(safe-area-inset-bottom)); width: 56px; height: 56px; }
   .theme-toggle-floating { right: 86px; bottom: calc(25px + env(safe-area-inset-bottom)); min-height: 42px; }
