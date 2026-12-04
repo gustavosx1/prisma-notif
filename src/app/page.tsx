@@ -19,12 +19,27 @@ type CampaignAudience = "registered_non_premium";
 type CampaignRequest = { title: string; body: string; audiences: CampaignAudience[]; idempotencyKey: string };
 type Theme = "light" | "dark";
 type AdminAccess = "checking" | "allowed" | "denied" | "error";
+class ApiRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
 const PAGE_SIZE = 25;
 const SUMMARY_PREVIEW_LIMIT = 100;
 const IMAGE_CACHE_TTL_MS = 2 * 60 * 1000;
 const TOPIC_CACHE_TTL_MS = 2 * 60 * 1000;
 const TOPIC_CACHE_STORAGE_PREFIX = "prisma-notif:topics:v1:";
-const SUMMARY_COPY_FOOTER = "♦️Via Prisma News - Baixe agora no link da bio\n\n#política #noticias #jornalismo #economia #startup";
+const SUMMARY_COPY_FOOTER = "♦️Via Prisma News - Baixe agora no link da bio";
+const MAX_TOPIC_HASHTAGS = 4;
+const HASHTAG_STOP_WORDS = new Set([
+  "a", "ao", "aos", "as", "com", "como", "da", "das", "de", "do", "dos", "e", "em", "entre", "mais", "mas", "na", "nas", "no", "nos", "o", "os", "ou", "para", "pela", "pelas", "pelo", "pelos", "por", "que", "se", "sem", "sob", "sobre", "um", "uma", "umas", "uns",
+  "agora", "ainda", "apos", "ate", "contra", "depois", "durante", "este", "esta", "isso", "isto", "ja", "mesmo", "muito", "nao", "novo", "nova", "porque", "qual", "quando", "seu", "sua", "seus", "suas", "tambem", "todo", "toda", "todos", "todas", "vai", "vem",
+]);
+const HASHTAG_HEADLINE_VERBS = new Set([
+  "abre", "abrem", "abriu", "acaba", "acabam", "acabou", "acusa", "acusam", "acusou", "afirma", "afirmam", "afirmou", "anuncia", "anunciam", "anunciou", "anunciaram", "aponta", "apontam", "apontou", "apresenta", "apresentam", "apresentou", "aprova", "aprovam", "aprovou", "atinge", "atingem", "atingiu", "aumenta", "aumentam", "aumentou", "avalia", "avaliam", "avaliou", "cai", "caem", "caiu", "chama", "chamam", "chamou", "cobra", "cobram", "cobrou", "começa", "começam", "começou", "confirma", "confirmam", "confirmou", "consegue", "conseguem", "conseguiu", "defende", "defendem", "defendeu", "deixa", "deixam", "deixou", "demite", "demitem", "demitiu", "diz", "dizem", "disse", "divulga", "divulgam", "divulgou", "deve", "devem", "é", "era", "eram", "está", "estão", "faz", "fazem", "fecha", "fecham", "fechou", "fica", "ficam", "ficou", "ganha", "ganham", "ganhou", "impede", "impedem", "impediu", "inicia", "iniciam", "iniciou", "lança", "lançam", "lançou", "leva", "levam", "levou", "libera", "liberam", "liberou", "mantém", "mantêm", "marca", "marcam", "marcou", "muda", "mudam", "mudou", "nega", "negam", "negou", "oferece", "oferecem", "ofereceu", "pede", "pedem", "pediu", "perde", "perdem", "perdeu", "pode", "podem", "prevê", "preveem", "previu", "propõe", "propõem", "propôs", "recebe", "recebem", "recebeu", "reduz", "reduzem", "reduziu", "registra", "registram", "registrou", "rejeita", "rejeitam", "rejeitou", "revela", "revelam", "revelou", "sanciona", "sancionam", "sancionou", "será", "serão", "são", "tem", "têm", "terá", "terão", "torna", "tornam", "tornou", "traz", "trazem", "trouxe", "vem", "vêm", "volta", "voltam", "voltou",
+].map((word) => word.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR")));
+const HASHTAG_INTRODUCTIONS = new Set(["apos", "antes", "depois", "durante", "em", "no", "na", "nos", "nas", "segundo", "conforme"]);
 const TITLE_LIMIT = Number(process.env.NEXT_PUBLIC_NOTIFICATION_TITLE_LIMIT ?? 120);
 const BODY_LIMIT = Number(process.env.NEXT_PUBLIC_NOTIFICATION_BODY_LIMIT ?? 240);
 const TERMINAL_STATES = new Set(["sent", "failed"]);
@@ -38,6 +53,31 @@ const SPECTRUM_SEGMENTS = [
   { key: "center", label: "Centro", color: "#8b95a5" },
   { key: "right", label: "Direita", color: "#2563eb" },
 ] as const;
+function createTopicHashtags(title: string, summary: string): string {
+  const normalizeWord = (word: string) => word.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+  const titleWords = title.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const firstClause = title.split(/[,;:]/, 2);
+  const firstClauseLead = normalizeWord(firstClause[0].match(/[\p{L}\p{N}]+/u)?.[0] ?? "");
+  const topicTitleWords = firstClause.length > 1 && HASHTAG_INTRODUCTIONS.has(firstClauseLead)
+    ? firstClause[1].match(/[\p{L}\p{N}]+/gu) ?? []
+    : titleWords;
+  const predicateIndex = topicTitleWords.findIndex((word) => HASHTAG_HEADLINE_VERBS.has(normalizeWord(word)));
+  const subjectWords = predicateIndex > 0 ? topicTitleWords.slice(0, predicateIndex) : [];
+  const remainingTitleWords = titleWords.filter((word) => !HASHTAG_HEADLINE_VERBS.has(normalizeWord(word)));
+  const words = [...subjectWords, ...remainingTitleWords, ...(summary.match(/[\p{L}\p{N}]+/gu) ?? [])];
+  const seen = new Set<string>();
+  const hashtags: string[] = [];
+
+  for (const word of words) {
+    const normalized = normalizeWord(word);
+    if (normalized.length < 3 || HASHTAG_STOP_WORDS.has(normalized) || HASHTAG_INTRODUCTIONS.has(normalized) || HASHTAG_HEADLINE_VERBS.has(normalized) || seen.has(normalized)) continue;
+    seen.add(normalized);
+    hashtags.push(`#${word.toLocaleLowerCase("pt-BR")}`);
+    if (hashtags.length === MAX_TOPIC_HASHTAGS) break;
+  }
+
+  return hashtags.length ? hashtags.join(" ") : "#noticias";
+}
 function readNonNegativeCount(value: unknown): number {
   const count = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : 0;
   return Number.isFinite(count) && count > 0 ? count : 0;
@@ -203,7 +243,7 @@ const PROMO_TITLE_SUGGESTIONS = [
   "📚 Acesse sua experiência completa",
 ];
 const PROMO_BODY_TEMPLATES = [
-  { label: "Oferta de novembro", body: "Até novembro: o 1° mês da assinatura Prisma Premium sai por R$ 2,90." },
+  { label: "Oferta de novembro", body: "Somente até novembro: o 1° mês da assinatura sai por R$ 2,90. Aproveite para conhecer o Prisma Premium." },
   { label: "Cupom BLACKPRISMA", body: "Experimente 7 dias grátis com o cupom BLACKPRISMA e conheça o Prisma Premium." },
 ];
 
@@ -299,7 +339,7 @@ async function apiFetch(path: string, session: Session, init: RequestInit = {}) 
   if (!response.ok) {
     let detail = `A API respondeu com HTTP ${response.status}.`;
     try { const error = await response.json() as Record<string, unknown>; detail = String(error.detail ?? error.message ?? detail); } catch { /* resposta sem JSON */ }
-    throw new Error(detail);
+    throw new ApiRequestError(detail, response.status);
   }
   return response;
 }
@@ -548,7 +588,10 @@ export default function Home() {
       const status = readDispatchStatus(await response.json() as Record<string, unknown>);
       if (!status.id) throw new Error("A API aceitou a campanha, mas não retornou campaign_id.");
       setDispatchStatus(status);
-    } catch (error) { setDispatchError(error instanceof Error ? error.message : "Falha ao solicitar a campanha."); }
+    } catch (error) {
+      setDispatchError(error instanceof Error ? error.message : "Falha ao solicitar a campanha.");
+      if (error instanceof ApiRequestError && error.status === 422) setCampaignRequest(null);
+    }
     finally { setDispatchBusy(false); }
   }
   function beginCampaign() {
@@ -565,7 +608,7 @@ export default function Home() {
     }
   }
   async function copyTopicField(topic: Topic, field: "title" | "summary") {
-    const value = field === "title" ? topic.title : `${topic.summary}\n\n${SUMMARY_COPY_FOOTER}`;
+    const value = field === "title" ? topic.title : `${topic.summary}\n\n${SUMMARY_COPY_FOOTER}\n\n${createTopicHashtags(topic.title, topic.summary)}`;
     if (!value) return;
     try {
       await navigator.clipboard.writeText(value);
@@ -623,9 +666,9 @@ export default function Home() {
       {showCampaignComposer && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !dispatchBusy) closeCampaignComposer(); }}><section className="review-modal campaign-modal" role="dialog" aria-modal="true" aria-labelledby="campaign-title"><header className="modal-header"><div><p className="eyebrow muted">CAMPANHA PROMOCIONAL</p><h2 id="campaign-title">Criar notificação</h2></div><button className="icon-button close-button" aria-label="Fechar" onClick={closeCampaignComposer} disabled={dispatchBusy}><Icon name="close" /></button></header>
         {!dispatchStatus ? <>
           <p className="campaign-intro">Personalize a mensagem para usuários cadastrados sem Prisma Premium ativo.</p>
-          <div className="edit-fields"><label htmlFor="campaign-title-field">Título <span>{campaignTitle.length}/{TITLE_LIMIT}</span></label><input id="campaign-title-field" maxLength={TITLE_LIMIT} readOnly={Boolean(campaignRequest)} value={campaignTitle} onChange={(event) => setCampaignTitle(event.target.value)} /><div className="title-suggestions" aria-label="Títulos sugeridos para campanha">{PROMO_TITLE_SUGGESTIONS.map((suggestion) => <button className={`suggestion-chip ${campaignTitle === suggestion.slice(0, TITLE_LIMIT) ? "suggestion-selected" : ""}`} type="button" key={suggestion} disabled={Boolean(campaignRequest)} onClick={() => setCampaignTitle(suggestion.slice(0, TITLE_LIMIT))}>{suggestion}</button>)}</div><label htmlFor="campaign-body">Descrição da promoção <span>{campaignBody.length}/{BODY_LIMIT}</span></label><textarea id="campaign-body" rows={3} maxLength={BODY_LIMIT} readOnly={Boolean(campaignRequest)} value={campaignBody} onChange={(event) => setCampaignBody(event.target.value)} /><div className="promo-templates" aria-label="Templates promocionais">{PROMO_BODY_TEMPLATES.map((template) => <button type="button" className="button button-secondary" key={template.label} disabled={Boolean(campaignRequest)} onClick={() => setCampaignBody(template.body)}>{template.label}</button>)}</div>{campaignBody.length > BODY_LIMIT && <p className="inline-error" role="alert">A descrição excede o limite de {BODY_LIMIT} caracteres. Escolha um template mais curto ou edite o texto para liberar o envio.</p>}</div>
+          <div className="edit-fields"><label htmlFor="campaign-title-field">Título <span>{campaignTitle.length}/{TITLE_LIMIT}</span></label><input id="campaign-title-field" maxLength={TITLE_LIMIT} readOnly={Boolean(campaignRequest)} value={campaignTitle} onChange={(event) => setCampaignTitle(event.target.value)} /><div className="title-suggestions" aria-label="Títulos sugeridos para campanha">{PROMO_TITLE_SUGGESTIONS.map((suggestion) => <button className={`suggestion-chip ${campaignTitle === suggestion.slice(0, TITLE_LIMIT) ? "suggestion-selected" : ""}`} type="button" key={suggestion} disabled={Boolean(campaignRequest)} onClick={() => setCampaignTitle(suggestion.slice(0, TITLE_LIMIT))}>{suggestion}</button>)}</div><label htmlFor="campaign-body">Descrição da promoção <span>{campaignBody.length}/{BODY_LIMIT}</span></label><textarea id="campaign-body" rows={3} maxLength={BODY_LIMIT} readOnly={Boolean(campaignRequest)} value={campaignBody} onChange={(event) => setCampaignBody(event.target.value)} /><div className="promo-templates" aria-label="Templates promocionais">{PROMO_BODY_TEMPLATES.map((template) => <button type="button" className="button button-secondary" key={template.label} disabled={Boolean(campaignRequest)} onClick={() => setCampaignBody(template.body)}>{template.label}</button>)}</div></div>
           <div className="campaign-audiences campaign-audience-fixed"><p>Enviar para</p><div><strong>Usuários cadastrados sem Prisma Premium</strong><span>Somente contas registradas sem assinatura Premium ativa.</span></div></div>
-          <div className="audience-note"><span className="audience-icon"><Icon name="bell" size={17} /></span><div><strong>Os públicos selecionados serão combinados</strong><p>Ao marcar os dois, a API deve alcançar ambos sem duplicar destinatários e selecionar os dispositivos elegíveis no servidor.</p></div></div>
+          <div className="audience-note"><span className="audience-icon"><Icon name="bell" size={17} /></span><div><strong>Audiência verificada no servidor</strong><p>A API selecionará apenas contas sem Premium ativo; o painel não envia nem acessa dados de destinatários.</p></div></div>
           {dispatchError && <div className="inline-error dispatch-error" role="alert"><span>{dispatchError}</span>{campaignRequest && <button className="text-button" disabled={dispatchBusy} onClick={() => void submitCampaign(campaignRequest)}>Repetir a mesma solicitação</button>}</div>}
           <div className="modal-actions"><button className="button button-secondary" onClick={closeCampaignComposer} disabled={dispatchBusy}>Cancelar</button><button className="button button-primary" onClick={beginCampaign} disabled={dispatchBusy || Boolean(campaignRequest) || !campaignTitle.trim() || !campaignBody.trim() || campaignBody.length > BODY_LIMIT}>{dispatchBusy ? <><span className="small-spinner" /> Solicitando…</> : <>Revisar e enviar <Icon name="arrow" /></>}</button></div>
         </> : <div className="dispatch-result"><div className={`status-illustration status-${dispatchStatus.state}`}><Icon name={TERMINAL_STATES.has(dispatchStatus.state) ? dispatchStatus.state === "sent" ? "check" : "close" : "refresh"} size={25} /></div><p className="eyebrow muted">ACOMPANHAMENTO DA CAMPANHA</p><h3>{dispatchStatus.state === "queued" ? "Na fila para envio" : dispatchStatus.state === "sending" ? "Envio em andamento" : dispatchStatus.state === "sent" ? "Envio concluído" : dispatchStatus.state === "failed" ? "Não foi possível concluir" : `Estado: ${dispatchStatus.state}`}</h3><p className="result-topic">{campaignTitle}</p><div className="count-grid"><div><strong>{dispatchStatus.accepted ?? "—"}</strong><span>Aceitos pelo Expo</span></div><div><strong>{dispatchStatus.rejected ?? "—"}</strong><span>Rejeitados</span></div><div><strong>{dispatchStatus.receipts ?? (checkingStatus ? "Consultando" : "Pendente")}</strong><span>Estado dos receipts</span></div></div>{dispatchStatus.error && <p className="inline-error" role="alert">{dispatchStatus.error}</p>}<p className="delivery-disclaimer">Aceitação pelo Expo não confirma que a notificação foi exibida no aparelho.</p>{dispatchError && <div className="inline-error" role="alert">{dispatchError}</div>}{!TERMINAL_STATES.has(dispatchStatus.state) && <p className="polling-note"><span className="small-spinner" /> Atualização automática a cada 3 segundos</p>}<div className="modal-actions result-actions"><button className="button button-secondary" onClick={closeCampaignComposer}>Fechar</button></div></div>}
