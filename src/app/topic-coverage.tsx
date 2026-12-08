@@ -54,7 +54,10 @@ export function TopicCoverage({ articleCount, title, loadSources, children }: {
       {loading && <p className="coverage-status" role="status"><span className="small-spinner" /> Carregando veículos…</p>}
       {error && <div className="coverage-error" role="alert"><p>{error}</p><button type="button" className="text-button" onClick={() => void load()}>Tentar novamente</button></div>}
       {!loading && !error && sources?.length === 0 && <p className="coverage-status">Nenhum veículo informado para este tópico.</p>}
-      {!loading && !error && sources && sources.length > 0 && <ul className="coverage-list">{sources.map((source) => <li key={source.name.toLocaleLowerCase("pt-BR")}><span>{source.name}</span>{source.articleCount !== null && <span className="coverage-source-count">{source.articleCount} {source.articleCount === 1 ? "artigo" : "artigos"}</span>}</li>)}</ul>}
+      {!loading && !error && sources && sources.length > 0 && <>
+        <ul className="coverage-list">{sources.map((source) => <li key={source.id}><span>{source.name}</span><span className="coverage-source-count">{source.articleCount} {source.articleCount === 1 ? "artigo" : "artigos"}</span></li>)}</ul>
+        <p className="coverage-status">Veículos dos artigos disponíveis no detalhe. As contagens podem diferir do total do tópico.</p>
+      </>}
     </section>
   </>;
 }

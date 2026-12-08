@@ -329,7 +329,7 @@ function readDispatchStatus(payload: Record<string, unknown>): DispatchStatus {
   const receipts = payload.receipts_status ?? payload.receipt_status ?? payload.receipts;
   return { id: String(payload.campaign_id ?? payload.dispatch_id ?? payload.id ?? ""), state: String(payload.state ?? payload.status ?? "queued").toLowerCase(), accepted: numberOrNull(payload.accepted_count ?? payload.accepted), rejected: numberOrNull(payload.rejected_count ?? payload.rejected), receipts: typeof receipts === "string" ? receipts : receipts && typeof receipts === "object" ? String((receipts as Record<string, unknown>).status ?? "processing") : null, error: payload.error ? String(payload.error) : null };
 }
-async function apiFetch(path: string, session: Session, init: RequestInit = {}) {
+async function apiFetch(path: string, session: Session, init: RequestInit = {}, forbiddenMessage = "Acesso não autorizado. Esta conta não está habilitada para o painel.") {
   const base = apiBaseUrl();
   if (!base) throw new Error("Configure NEXT_PUBLIC_SPECTRUM_API_URL para conectar à API.");
   const response = await fetch(`${base}${path}`, { ...init, headers: { Authorization: `Bearer ${session.access_token}`, ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers }, cache: "no-store" });
@@ -337,7 +337,7 @@ async function apiFetch(path: string, session: Session, init: RequestInit = {}) 
     await getSupabaseBrowserClient().auth.signOut();
     throw new Error("Sessão expirada. Entre novamente para continuar.");
   }
-  if (response.status === 403) throw new Error("Acesso não autorizado. Esta conta não está habilitada para o painel.");
+  if (response.status === 403) throw new Error(forbiddenMessage);
   if (!response.ok) {
     let detail = `A API respondeu com HTTP ${response.status}.`;
     try { const error = await response.json() as Record<string, unknown>; detail = String(error.detail ?? error.message ?? detail); } catch { /* resposta sem JSON */ }
@@ -656,7 +656,7 @@ export default function Home() {
             <TopicCoverage key={`${session.user.id}:${topic.id}`} articleCount={topic.articleCount} title={topic.title} loadSources={async (signal) => {
               const activeSession = currentSession.current;
               if (!activeSession) throw new Error("Sessão expirada. Entre novamente para continuar.");
-              const response = await apiFetch(`/notifications/admin/topics/${encodeURIComponent(topic.id)}/sources`, activeSession, { signal });
+              const response = await apiFetch(`/feed/topics/${encodeURIComponent(topic.id)}`, activeSession, { signal }, "Não foi possível acessar a cobertura. O detalhe do feed exige uma assinatura ativa, mesmo para contas administradoras.");
               return readTopicSources(await response.json());
             }}>
               <button className="button button-select" onClick={() => chooseTopic(topic)}>Selecionar <Icon name="arrow" size={16} /></button>

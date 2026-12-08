@@ -1,22 +1,29 @@
-export type TopicSource = { name: string; articleCount: number | null };
+export type TopicSource = { id: string; name: string; articleCount: number };
 
-/** Accept the sources collection returned by the administrative coverage API. */
+const ARTICLE_GROUPS = ["articles_left", "articles_center_left", "articles_center", "articles_center_right", "articles_right"] as const;
+
+/** Aggregate outlets from the complete, authenticated /feed/topics/{id} detail. */
 export function readTopicSources(payload: unknown): TopicSource[] {
-  const rows = Array.isArray(payload) ? payload : payload && typeof payload === "object" ? (payload as Record<string, unknown>).sources : undefined;
-  if (!Array.isArray(rows)) throw new Error("A API não retornou a lista de veículos deste tópico.");
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("A API não retornou o detalhe deste tópico.");
+  const detail = payload as Record<string, unknown>;
+  if ("paywall" in detail) throw new Error("A API retornou apenas uma prévia. Consulte o detalhe completo para ver os veículos.");
+  if (!ARTICLE_GROUPS.every((group) => Array.isArray(detail[group]))) throw new Error("A API não retornou todos os grupos de artigos deste tópico.");
 
   const sources = new Map<string, TopicSource>();
-  for (const raw of rows) {
-    const row = raw && typeof raw === "object" ? raw as Record<string, unknown> : null;
-    const name = typeof raw === "string" ? raw.trim() : typeof row?.name === "string" ? row.name.trim() : "";
-    if (!name) throw new Error("A API retornou um veículo sem nome.");
-    const rawCount = row?.article_count;
-    const count = typeof rawCount === "number" || typeof rawCount === "string" && rawCount.trim() ? Number(rawCount) : NaN;
-    const articleCount = Number.isSafeInteger(count) && count >= 0 ? count : null;
-    const key = name.toLocaleLowerCase("pt-BR");
-    const existing = sources.get(key);
-    // Duplicate source rows must not create duplicate outlets or inflate coverage.
-    sources.set(key, { name: existing?.name ?? name, articleCount: existing?.articleCount == null ? articleCount : articleCount == null ? existing.articleCount : Math.max(existing.articleCount, articleCount) });
+  const seenArticles = new Set<string>();
+  for (const group of ARTICLE_GROUPS) {
+    for (const raw of detail[group] as unknown[]) {
+      const article = raw && typeof raw === "object" ? raw as Record<string, unknown> : null;
+      const outlet = article?.outlet && typeof article.outlet === "object" ? article.outlet as Record<string, unknown> : null;
+      const articleId = typeof article?.id === "string" ? article.id.trim() : "";
+      const id = typeof outlet?.id === "string" ? outlet.id.trim() : "";
+      const name = typeof outlet?.name === "string" ? outlet.name.trim() : "";
+      if (!articleId || !id || !name) throw new Error("A API retornou um artigo sem identificação ou veículo válido.");
+      if (seenArticles.has(articleId)) continue;
+      seenArticles.add(articleId);
+      const existing = sources.get(id);
+      sources.set(id, { id, name: existing?.name ?? name, articleCount: (existing?.articleCount ?? 0) + 1 });
+    }
   }
-  return [...sources.values()].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  return [...sources.values()].sort((a, b) => a.name.localeCompare(b.name, "pt-BR") || a.id.localeCompare(b.id));
 }

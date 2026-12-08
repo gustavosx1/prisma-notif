@@ -1,10 +1,13 @@
 /* Dark appearance overrides for the authenticated dashboard. */
 .dashboard-shell[data-theme="dark"] {
   --ink: #f3f4f6;
-  --muted: #a1a1aa;
-  --line: #374151;
+  --muted: #b7c1d1;
+  --line: #475569;
   --paper: #1f2937;
   --canvas: #111827;
+  --surface: #1f2937;
+  --text: #f3f4f6;
+  --accent: #c4b5fd;
   background: #111827;
   color: #f3f4f6;
   color-scheme: dark;
@@ -112,6 +115,110 @@
 .dashboard-shell[data-theme="dark"] button:focus-visible,
 .dashboard-shell[data-theme="dark"] input:focus-visible,
 .dashboard-shell[data-theme="dark"] textarea:focus-visible { outline-color: #c4b5fd; }
+
+/* Explicit overrides keep legacy light-theme text and states off dark surfaces. */
+.dashboard-shell[data-theme="dark"] .sidebar-tip { background: transparent; }
+.dashboard-shell[data-theme="dark"] .sidebar-tip p.tip-quote { color: #f3f4f6; }
+.dashboard-shell[data-theme="dark"] .tip-kicker { color: #c4b5fd; }
+.dashboard-shell[data-theme="dark"] .tip-kicker i { background: #c4b5fd; box-shadow: 0 0 0 4px #312e4b; }
+.dashboard-shell[data-theme="dark"] .tip-quote-mark { color: #a78bfa; }
+.dashboard-shell[data-theme="dark"] .tip-progress span { background: #718096; }
+.dashboard-shell[data-theme="dark"] .tip-progress span.tip-progress-active { background: #c4b5fd; }
+.dashboard-shell[data-theme="dark"] .profile { border-color: var(--line); }
+.dashboard-shell[data-theme="dark"] .brand small,
+.dashboard-shell[data-theme="dark"] .eyebrow.muted,
+.dashboard-shell[data-theme="dark"] .review-modal .eyebrow,
+.dashboard-shell[data-theme="dark"] .topic-date,
+.dashboard-shell[data-theme="dark"] .review-meta,
+.dashboard-shell[data-theme="dark"] .edit-fields label span,
+.dashboard-shell[data-theme="dark"] .field-note,
+.dashboard-shell[data-theme="dark"] .count-grid span,
+.dashboard-shell[data-theme="dark"] .delivery-disclaimer,
+.dashboard-shell[data-theme="dark"] .polling-note,
+.dashboard-shell[data-theme="dark"] .load-more-wrap,
+.dashboard-shell[data-theme="dark"] .empty-state p { color: var(--muted); }
+.dashboard-shell[data-theme="dark"] .topic-summary,
+.dashboard-shell[data-theme="dark"] .review-topic > p,
+.dashboard-shell[data-theme="dark"] .audience-note p,
+.dashboard-shell[data-theme="dark"] .image-note { color: #d1d5db; }
+.dashboard-shell[data-theme="dark"] .edit-fields label,
+.dashboard-shell[data-theme="dark"] .audience-note strong,
+.dashboard-shell[data-theme="dark"] .count-grid strong { color: #f3f4f6; }
+.dashboard-shell[data-theme="dark"] .topic-summary-more,
+.dashboard-shell[data-theme="dark"] .spectrum-export,
+.dashboard-shell[data-theme="dark"] .text-button,
+.dashboard-shell[data-theme="dark"] .image-note > span { color: #c4b5fd; }
+.dashboard-shell[data-theme="dark"] .topic-summary-more:hover,
+.dashboard-shell[data-theme="dark"] .spectrum-export:hover,
+.dashboard-shell[data-theme="dark"] .text-button:hover { color: #ede9fe; }
+.dashboard-shell[data-theme="dark"] .date-mark { background: #a78bfa; }
+.dashboard-shell[data-theme="dark"] .article-dot { border-color: #c4b5fd; }
+.dashboard-shell[data-theme="dark"] .spectrum-track { background: #475569; }
+
+/* Controls: readable default, hover, selected, disabled, and focus states. */
+.dashboard-shell[data-theme="dark"] .button-select,
+.dashboard-shell[data-theme="dark"] .mobile-logout {
+  border-color: #718096;
+  background: #1f2937;
+  color: #f3f4f6;
+}
+.dashboard-shell[data-theme="dark"] .topic-copy-button,
+.dashboard-shell[data-theme="dark"] .button-secondary,
+.dashboard-shell[data-theme="dark"] .suggestion-chip,
+.dashboard-shell[data-theme="dark"] .edit-fields input,
+.dashboard-shell[data-theme="dark"] .edit-fields textarea { border-color: #718096; }
+.dashboard-shell[data-theme="dark"] .button-select:hover:not(:disabled),
+.dashboard-shell[data-theme="dark"] .button-secondary:hover:not(:disabled),
+.dashboard-shell[data-theme="dark"] .topic-copy-button:hover:not(:disabled),
+.dashboard-shell[data-theme="dark"] .suggestion-chip:hover:not(:disabled),
+.dashboard-shell[data-theme="dark"] .suggestion-chip.suggestion-selected,
+.dashboard-shell[data-theme="dark"] .icon-button:hover:not(:disabled),
+.dashboard-shell[data-theme="dark"] .mobile-logout:hover:not(:disabled) {
+  border-color: #c4b5fd;
+  background: #312e4b;
+  color: #ede9fe;
+}
+.dashboard-shell[data-theme="dark"] .search-form button,
+.dashboard-shell[data-theme="dark"] .button-primary,
+.dashboard-shell[data-theme="dark"] .floating-campaign-button { background: #6d28d9; color: #fff; }
+.dashboard-shell[data-theme="dark"] .search-form button:hover:not(:disabled),
+.dashboard-shell[data-theme="dark"] .button-primary:hover:not(:disabled),
+.dashboard-shell[data-theme="dark"] .floating-campaign-button:hover { background: #5b21b6; color: #fff; }
+.dashboard-shell[data-theme="dark"] button:disabled {
+  opacity: 1;
+  border-color: #64748b;
+  background: #293548;
+  color: #b7c1d1;
+  box-shadow: none;
+}
+.dashboard-shell[data-theme="dark"] .edit-fields input:focus,
+.dashboard-shell[data-theme="dark"] .edit-fields textarea:focus { border-color: #c4b5fd; box-shadow: 0 0 0 3px #312e4b; }
+.dashboard-shell[data-theme="dark"] .loader,
+.dashboard-shell[data-theme="dark"] .small-spinner { border-color: #64748b; border-top-color: #ddd6fe; }
+
+/* Review notes, errors and delivery status must not fall back to light panels. */
+.dashboard-shell[data-theme="dark"] .modal-backdrop { background: rgba(3, 7, 18, .76); }
+.dashboard-shell[data-theme="dark"] .review-badge { background: #312e4b; color: #ddd6fe; }
+.dashboard-shell[data-theme="dark"] .audience-note,
+.dashboard-shell[data-theme="dark"] .status-track,
+.dashboard-shell[data-theme="dark"] .count-grid { border-color: var(--line); background: #111827; }
+.dashboard-shell[data-theme="dark"] .modal-actions,
+.dashboard-shell[data-theme="dark"] .count-grid > div + div { border-color: var(--line); }
+.dashboard-shell[data-theme="dark"] .inline-error,
+.dashboard-shell[data-theme="dark"] .topic-copy-error,
+.dashboard-shell[data-theme="dark"] .coverage-error { color: #fca5a5; }
+.dashboard-shell[data-theme="dark"] .dispatch-error,
+.dashboard-shell[data-theme="dark"] .error-banner { border-color: #b86a73; background: #3b202b; color: #fecaca; }
+.dashboard-shell[data-theme="dark"] .error-banner .text-button,
+.dashboard-shell[data-theme="dark"] .dispatch-error .text-button { color: #ede9fe; }
+.dashboard-shell[data-theme="dark"] .status-illustration { background: #153a32; color: #6ee7b7; }
+.dashboard-shell[data-theme="dark"] .status-illustration.status-failed { background: #3b202b; color: #fca5a5; }
+.dashboard-shell[data-theme="dark"] .status-track span { color: #b7c1d1; }
+.dashboard-shell[data-theme="dark"] .status-track i { border-color: #94a3b8; }
+.dashboard-shell[data-theme="dark"] .status-track .step-done { color: #6ee7b7; }
+.dashboard-shell[data-theme="dark"] .status-track .step-done i { border-color: #6ee7b7; background: #6ee7b7; }
+.dashboard-shell[data-theme="dark"] .status-track .step-failed { color: #fca5a5; }
+.dashboard-shell[data-theme="dark"] .status-track .step-failed i { border-color: #fca5a5; background: #fca5a5; }
 .floating-campaign-button {
   position: fixed;
   z-index: 8;
