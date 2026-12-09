@@ -266,6 +266,14 @@
 .campaign-intro { margin: 18px 0; color: #6b7280; font-size: 13px; line-height: 1.6; }
 .promo-templates { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
 .promo-templates .button { min-height: 36px; font-size: 11px; }
+.campaign-notification-preview { display: grid; gap: 8px; margin-top: 15px; padding: 15px; border: 1px solid #e5e7eb; border-radius: 14px; background: #f8fafc; }
+.campaign-preview-label { color: #6b7280; font-size: 9px; font-weight: 750; letter-spacing: 1px; }
+.campaign-preview-title { color: #111827; font-size: 13px; }
+.campaign-preview-body { margin: 0; color: #4b5563; font-size: 12px; line-height: 1.55; }
+.campaign-preview-coupons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 3px; }
+.campaign-preview-coupon { display: grid; gap: 4px; padding: 10px; border: 1px dashed #c4b5fd; border-radius: 10px; background: #fff; }
+.campaign-preview-coupon strong { color: #5b21b6; font-size: 12px; letter-spacing: .8px; }
+.campaign-preview-coupon span { color: #6b7280; font-size: 10px; line-height: 1.4; }
 .campaign-audiences { display: grid; gap: 10px; margin: 18px 0 0; padding: 15px; border: 1px solid #e5e7eb; border-radius: 14px; }
 .campaign-audiences legend { padding: 0 6px; color: #374151; font-size: 12px; font-weight: 750; }
 .campaign-audiences label { display: flex; align-items: flex-start; gap: 10px; padding: 11px; border: 1px solid #e5e7eb; border-radius: 11px; background: #fff; cursor: pointer; }
@@ -281,6 +289,13 @@
 .dashboard-shell[data-theme="dark"] .campaign-audience-fixed > p,
 .dashboard-shell[data-theme="dark"] .campaign-audience-fixed > div strong { color: #f9fafb; }
 .dashboard-shell[data-theme="dark"] .campaign-audience-fixed > div span { color: #a1a1aa; }
+.dashboard-shell[data-theme="dark"] .campaign-notification-preview { border-color: #4b5563; background: #111827; }
+.dashboard-shell[data-theme="dark"] .campaign-preview-label,
+.dashboard-shell[data-theme="dark"] .campaign-preview-coupon span { color: #b7c1d1; }
+.dashboard-shell[data-theme="dark"] .campaign-preview-title { color: #f9fafb; }
+.dashboard-shell[data-theme="dark"] .campaign-preview-body { color: #d1d5db; }
+.dashboard-shell[data-theme="dark"] .campaign-preview-coupon { border-color: #8b5cf6; background: #1f2937; }
+.dashboard-shell[data-theme="dark"] .campaign-preview-coupon strong { color: #c4b5fd; }
 @media (max-width: 800px) {
   .floating-campaign-button { right: 17px; bottom: calc(18px + env(safe-area-inset-bottom)); width: 56px; height: 56px; }
   .theme-toggle-floating { right: 86px; bottom: calc(25px + env(safe-area-inset-bottom)); min-height: 42px; }

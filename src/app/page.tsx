@@ -244,9 +244,11 @@ const PROMO_TITLE_SUGGESTIONS = [
   "🔎 Descubra o Prisma Premium",
   "📚 Acesse sua experiência completa",
 ];
+const PROMO_COUPONS = ["KREPE", "MUNDI"] as const;
 const PROMO_BODY_TEMPLATES = [
-  { label: "Oferta de novembro", body: "Somente até novembro: o 1° mês da assinatura sai por R$ 2,90. Aproveite para conhecer o Prisma Premium." },
-  { label: "Cupom BLACKPRISMA", body: "Experimente 7 dias grátis com o cupom BLACKPRISMA e conheça o Prisma Premium." },
+  { label: "KREPE + MUNDI", body: "Use o cupom KREPE ou MUNDI e ganhe 7 dias grátis de assinatura Prisma Premium." },
+  { label: "Cupom KREPE", body: "Ative 7 dias grátis de assinatura Prisma Premium com o cupom KREPE." },
+  { label: "Cupom MUNDI", body: "Ative 7 dias grátis de assinatura Prisma Premium com o cupom MUNDI." },
 ];
 
 function apiBaseUrl() { return (process.env.NEXT_PUBLIC_SPECTRUM_API_URL ?? "").replace(/\/$/, ""); }
@@ -678,6 +680,14 @@ export default function Home() {
         {!dispatchStatus ? <>
           <p className="campaign-intro">Personalize a mensagem para usuários cadastrados sem Prisma Premium ativo.</p>
           <div className="edit-fields"><label htmlFor="campaign-title-field">Título <span>{campaignTitle.length}/{TITLE_LIMIT}</span></label><input id="campaign-title-field" maxLength={TITLE_LIMIT} readOnly={Boolean(campaignRequest)} value={campaignTitle} onChange={(event) => setCampaignTitle(event.target.value)} /><div className="title-suggestions" aria-label="Títulos sugeridos para campanha">{PROMO_TITLE_SUGGESTIONS.map((suggestion) => <button className={`suggestion-chip ${campaignTitle === suggestion.slice(0, TITLE_LIMIT) ? "suggestion-selected" : ""}`} type="button" key={suggestion} disabled={Boolean(campaignRequest)} onClick={() => setCampaignTitle(suggestion.slice(0, TITLE_LIMIT))}>{suggestion}</button>)}</div><label htmlFor="campaign-body">Descrição da promoção <span>{campaignBody.length}/{BODY_LIMIT}</span></label><textarea id="campaign-body" rows={3} maxLength={BODY_LIMIT} readOnly={Boolean(campaignRequest)} value={campaignBody} onChange={(event) => setCampaignBody(event.target.value)} /><div className="promo-templates" aria-label="Templates promocionais">{PROMO_BODY_TEMPLATES.map((template) => <button type="button" className="button button-secondary" key={template.label} disabled={Boolean(campaignRequest)} onClick={() => setCampaignBody(template.body)}>{template.label}</button>)}</div></div>
+          <section className="campaign-notification-preview" aria-label="Prévia da notificação e dos cupons">
+            <span className="campaign-preview-label">PRÉVIA DA NOTIFICAÇÃO</span>
+            <strong className="campaign-preview-title">{campaignTitle || "Título da notificação"}</strong>
+            <p className="campaign-preview-body">{campaignBody || "Descrição da promoção"}</p>
+            <div className="campaign-preview-coupons" aria-label="Cupons disponíveis, cada um com 7 dias grátis">
+              {PROMO_COUPONS.map((coupon) => <div className="campaign-preview-coupon" key={coupon}><strong>{coupon}</strong><span>7 dias grátis de Prisma Premium</span></div>)}
+            </div>
+          </section>
           <div className="campaign-audiences campaign-audience-fixed"><p>Enviar para</p><div><strong>Usuários cadastrados sem Prisma Premium</strong><span>Somente contas registradas sem assinatura Premium ativa.</span></div></div>
           <div className="audience-note"><span className="audience-icon"><Icon name="bell" size={17} /></span><div><strong>Audiência verificada no servidor</strong><p>A API selecionará apenas contas sem Premium ativo; o painel não envia nem acessa dados de destinatários.</p></div></div>
           {dispatchError && <div className="inline-error dispatch-error" role="alert"><span>{dispatchError}</span>{campaignRequest && <button className="text-button" disabled={dispatchBusy} onClick={() => void submitCampaign(campaignRequest)}>Repetir a mesma solicitação</button>}</div>}
