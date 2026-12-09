@@ -105,6 +105,9 @@
 .dashboard-shell[data-theme="dark"] .empty-state,
 .dashboard-shell[data-theme="dark"] .dispatch-result h3,
 .dashboard-shell[data-theme="dark"] .result-topic { color: #f3f4f6; }
+.dashboard-shell[data-theme="dark"] .empty-state { border-color: #374151; background: #1f2937; }
+.dashboard-shell[data-theme="dark"] .empty-state h3 { color: #f9fafb; }
+.dashboard-shell[data-theme="dark"] .empty-icon { border-color: #4b5563; background: #312e4b; color: #c4b5fd; }
 .dashboard-shell[data-theme="dark"] .pagination button { border-color: #4b5563; background: #1f2937; color: #f3f4f6; }
 .dashboard-shell[data-theme="dark"] .campaign-audiences { border-color: #4b5563; }
 .dashboard-shell[data-theme="dark"] .campaign-audiences input { accent-color: #8b5cf6; }
