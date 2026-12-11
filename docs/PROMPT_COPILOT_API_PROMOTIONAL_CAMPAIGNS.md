@@ -16,6 +16,22 @@ Você está no repositório da API Spectrum do Prisma News. Implemente o suporte
 
 ## Contrato novo chamado pelo frontend
 
+### Consultar tamanho da audiência
+
+`GET /notifications/admin/campaigns/audience-count`
+
+O painel chama esta rota de forma assíncrona ao abrir o detalhamento da campanha, sem bloquear o carregamento inicial da página. Proteger com o mesmo guard admin server-side e contar, na fonte oficial de usuários e status Premium, contas registradas distintas sem Premium ativo. Não aceitar filtros/audiências definidos pelo cliente nem retornar dados pessoais ou a contagem de usuários Premium.
+
+Resposta `200`:
+
+```json
+{
+  "registered_non_premium_user_count": 123
+}
+```
+
+O número representa contas cadastradas sem Premium ativo, não destinatários garantidos: elegibilidade de dispositivos ativos, opt-outs e tokens é aplicada separadamente pelo envio da campanha. Respostas devem ser `Cache-Control: no-store`; autenticação/autorização seguem os requisitos administrativos abaixo.
+
 ### Criar campanha
 
 `POST /notifications/admin/campaigns`

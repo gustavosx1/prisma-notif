@@ -331,6 +331,13 @@ function readDispatchStatus(payload: Record<string, unknown>): DispatchStatus {
   const receipts = payload.receipts_status ?? payload.receipt_status ?? payload.receipts;
   return { id: String(payload.campaign_id ?? payload.dispatch_id ?? payload.id ?? ""), state: String(payload.state ?? payload.status ?? "queued").toLowerCase(), accepted: numberOrNull(payload.accepted_count ?? payload.accepted), rejected: numberOrNull(payload.rejected_count ?? payload.rejected), receipts: typeof receipts === "string" ? receipts : receipts && typeof receipts === "object" ? String((receipts as Record<string, unknown>).status ?? "processing") : null, error: payload.error ? String(payload.error) : null };
 }
+function readCampaignAudienceCount(payload: unknown): number {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("A API não retornou a contagem de usuários.");
+  const value = (payload as Record<string, unknown>).registered_non_premium_user_count;
+  const count = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : Number.NaN;
+  if (!Number.isSafeInteger(count) || count < 0) throw new Error("A API retornou uma contagem inválida de usuários.");
+  return count;
+}
 async function apiFetch(path: string, session: Session, init: RequestInit = {}, forbiddenMessage = "Acesso não autorizado. Esta conta não está habilitada para o painel.") {
   const base = apiBaseUrl();
   if (!base) throw new Error("Configure NEXT_PUBLIC_SPECTRUM_API_URL para conectar à API.");
@@ -397,7 +404,8 @@ export default function Home() {
   const [selected, setSelected] = useState<Topic | null>(null); const [editedTitle, setEditedTitle] = useState(""); const [editedBody, setEditedBody] = useState("");
   const [dispatchRequest, setDispatchRequest] = useState<DispatchRequest | null>(null); const [dispatchBusy, setDispatchBusy] = useState(false); const [dispatchStatus, setDispatchStatus] = useState<DispatchStatus | null>(null); const [dispatchError, setDispatchError] = useState(""); const [checkingStatus, setCheckingStatus] = useState(false);
   const [showCampaignComposer, setShowCampaignComposer] = useState(false); const [campaignTitle, setCampaignTitle] = useState(PROMO_TITLE_SUGGESTIONS[0]); const [campaignBody, setCampaignBody] = useState(PROMO_BODY_TEMPLATES[0].body); const [campaignRequest, setCampaignRequest] = useState<CampaignRequest | null>(null); const [isCampaignDispatch, setIsCampaignDispatch] = useState(false);
-  const currentSession = useRef<Session | null>(null); const statusAbort = useRef<AbortController | null>(null);
+  const [campaignAudienceCount, setCampaignAudienceCount] = useState<number | null>(null); const [loadingCampaignAudienceCount, setLoadingCampaignAudienceCount] = useState(false); const [campaignAudienceCountError, setCampaignAudienceCountError] = useState("");
+  const currentSession = useRef<Session | null>(null); const statusAbort = useRef<AbortController | null>(null); const audienceCountAbort = useRef<AbortController | null>(null);
   const imageCache = useRef(new Map<string, ImageCacheEntry>()); const lastImageRefresh = useRef(imageRefresh);
 
   useEffect(() => {
@@ -437,7 +445,7 @@ export default function Home() {
           setSession(nextSession); currentSession.current = nextSession;
           if (previousUserId !== nextUserId) {
             setAdminAccess("checking");
-            if (!nextSession) { clearTopicCache(); setTopics([]); setSelected(null); setDispatchStatus(null); setDispatchRequest(null); setShowCampaignComposer(false); setCampaignRequest(null); setIsCampaignDispatch(false); imageCache.current.clear(); setImageAssets([]); }
+            if (!nextSession) { audienceCountAbort.current?.abort(); audienceCountAbort.current = null; clearTopicCache(); setTopics([]); setSelected(null); setDispatchStatus(null); setDispatchRequest(null); setShowCampaignComposer(false); setCampaignRequest(null); setIsCampaignDispatch(false); imageCache.current.clear(); setImageAssets([]); }
           }
         });
         unsubscribe = () => listener.subscription.unsubscribe();
@@ -561,6 +569,23 @@ export default function Home() {
   function handleSearch(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setPage(1); setActiveQuery(query.trim()); }
   function chooseTopic(topic: Topic) { setSelected(topic); setShowCampaignComposer(false); setIsCampaignDispatch(false); setEditedTitle(TITLE_SUGGESTIONS[0].slice(0, TITLE_LIMIT)); setEditedBody(topic.title); setDispatchStatus(null); setDispatchRequest(null); setDispatchError(""); }
   function closeReview() { setSelected(null); setDispatchRequest(null); setDispatchStatus(null); setDispatchError(""); setIsCampaignDispatch(false); statusAbort.current?.abort(); }
+  async function loadCampaignAudienceCount() {
+    const activeSession = currentSession.current;
+    if (!activeSession) return;
+    audienceCountAbort.current?.abort();
+    const controller = new AbortController();
+    audienceCountAbort.current = controller;
+    setCampaignAudienceCount(null); setLoadingCampaignAudienceCount(true); setCampaignAudienceCountError("");
+    try {
+      const response = await apiFetch("/notifications/admin/campaigns/audience-count", activeSession, { signal: controller.signal });
+      const count = readCampaignAudienceCount(await response.json() as unknown);
+      if (audienceCountAbort.current === controller) setCampaignAudienceCount(count);
+    } catch (error) {
+      if (audienceCountAbort.current === controller && !controller.signal.aborted) setCampaignAudienceCountError(error instanceof Error ? error.message : "Não foi possível carregar a contagem.");
+    } finally {
+      if (audienceCountAbort.current === controller) { audienceCountAbort.current = null; setLoadingCampaignAudienceCount(false); }
+    }
+  }
   async function submitDispatch(request: DispatchRequest) {
     const activeSession = currentSession.current; if (!activeSession || dispatchBusy) return;
     setDispatchBusy(true); setDispatchError(""); setDispatchRequest(request); setIsCampaignDispatch(false);
@@ -577,10 +602,11 @@ export default function Home() {
     void submitDispatch({ topicId: selectedTopic.id, title: editedTitle.trim(), body: editedBody.trim(), idempotencyKey: crypto.randomUUID() });
   }
   function openCampaignComposer() {
-    setCampaignTitle(PROMO_TITLE_SUGGESTIONS[0].slice(0, TITLE_LIMIT)); setCampaignBody(PROMO_BODY_TEMPLATES[0].body); setCampaignRequest(null); setDispatchStatus(null); setDispatchError(""); setIsCampaignDispatch(true); setShowCampaignComposer(true);
+    setCampaignTitle(PROMO_TITLE_SUGGESTIONS[0].slice(0, TITLE_LIMIT)); setCampaignBody(PROMO_BODY_TEMPLATES[0].body); setCampaignRequest(null); setDispatchStatus(null); setDispatchError(""); setIsCampaignDispatch(true); setShowCampaignComposer(true); void loadCampaignAudienceCount();
   }
   function closeCampaignComposer() {
     if (dispatchBusy) return;
+    audienceCountAbort.current?.abort(); audienceCountAbort.current = null;
     setShowCampaignComposer(false); setCampaignRequest(null); setDispatchStatus(null); setDispatchError(""); statusAbort.current?.abort();
   }
   async function submitCampaign(request: CampaignRequest) {
@@ -688,7 +714,7 @@ export default function Home() {
               {PROMO_COUPONS.map((coupon) => <div className="campaign-preview-coupon" key={coupon}><strong>{coupon}</strong><span>7 dias grátis de Prisma Premium</span></div>)}
             </div>
           </section>
-          <div className="campaign-audiences campaign-audience-fixed"><p>Enviar para</p><div><strong>Usuários cadastrados sem Prisma Premium</strong><span>Somente contas registradas sem assinatura Premium ativa.</span></div></div>
+          <div className="campaign-audiences campaign-audience-fixed"><p>Enviar para</p><div><strong>Usuários cadastrados sem Prisma Premium</strong><span>Somente contas registradas sem assinatura Premium ativa.</span></div><div className="campaign-audience-count" aria-live="polite">{loadingCampaignAudienceCount ? <span><i className="small-spinner" /> Carregando total de usuários…</span> : campaignAudienceCountError ? <><span className="campaign-audience-count-error" role="alert">{campaignAudienceCountError}</span><button type="button" className="text-button" onClick={() => void loadCampaignAudienceCount()}>Tentar novamente</button></> : campaignAudienceCount !== null ? <><strong>{campaignAudienceCount.toLocaleString("pt-BR")}</strong><span>usuários cadastrados sem Premium ativo</span></> : null}</div></div>
           <div className="audience-note"><span className="audience-icon"><Icon name="bell" size={17} /></span><div><strong>Audiência verificada no servidor</strong><p>A API selecionará apenas contas sem Premium ativo; o painel não envia nem acessa dados de destinatários.</p></div></div>
           {dispatchError && <div className="inline-error dispatch-error" role="alert"><span>{dispatchError}</span>{campaignRequest && <button className="text-button" disabled={dispatchBusy} onClick={() => void submitCampaign(campaignRequest)}>Repetir a mesma solicitação</button>}</div>}
           <div className="modal-actions"><button className="button button-secondary" onClick={closeCampaignComposer} disabled={dispatchBusy}>Cancelar</button><button className="button button-primary" onClick={beginCampaign} disabled={dispatchBusy || Boolean(campaignRequest) || !campaignTitle.trim() || !campaignBody.trim() || campaignBody.length > BODY_LIMIT}>{dispatchBusy ? <><span className="small-spinner" /> Solicitando…</> : <>Revisar e enviar <Icon name="arrow" /></>}</button></div>

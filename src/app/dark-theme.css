@@ -286,9 +286,16 @@
 .campaign-audience-fixed > div { display: grid; gap: 5px; }
 .campaign-audience-fixed > div strong { color: #111827; font-size: 13px; }
 .campaign-audience-fixed > div span { color: #6b7280; font-size: 11px; line-height: 1.5; }
+.campaign-audience-count { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 20px; }
+.campaign-audience-count > span { display: flex; align-items: center; gap: 7px; color: #6b7280; font-size: 11px; line-height: 1.5; }
+.campaign-audience-count > strong { color: #166534; font-size: 17px; font-variant-numeric: tabular-nums; }
+.campaign-audience-count > .campaign-audience-count-error { color: #b42318; }
+.campaign-audience-count .small-spinner { width: 12px; height: 12px; }
 .dashboard-shell[data-theme="dark"] .campaign-audience-fixed > p,
 .dashboard-shell[data-theme="dark"] .campaign-audience-fixed > div strong { color: #f9fafb; }
 .dashboard-shell[data-theme="dark"] .campaign-audience-fixed > div span { color: #a1a1aa; }
+.dashboard-shell[data-theme="dark"] .campaign-audience-fixed > .campaign-audience-count > strong { color: #86efac; }
+.dashboard-shell[data-theme="dark"] .campaign-audience-count > .campaign-audience-count-error { color: #fca5a5; }
 .dashboard-shell[data-theme="dark"] .campaign-notification-preview { border-color: #4b5563; background: #111827; }
 .dashboard-shell[data-theme="dark"] .campaign-preview-label,
 .dashboard-shell[data-theme="dark"] .campaign-preview-coupon span { color: #b7c1d1; }
