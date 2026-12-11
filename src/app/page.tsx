@@ -18,6 +18,7 @@ type ImageCacheEntry = { assets: ImageAsset[]; cachedAt: number };
 type DispatchStatus = { id: string; state: string; accepted: number | null; rejected: number | null; receipts: string | null; error: string | null };
 type DispatchRequest = { topicId: string; title: string; body: string; idempotencyKey: string };
 type CampaignAudience = "registered_non_premium";
+type CampaignAudienceCounts = { nonPremium: number; premium: number; total: number };
 type CampaignRequest = { title: string; body: string; audiences: CampaignAudience[]; idempotencyKey: string };
 type Theme = "light" | "dark";
 type AdminAccess = "checking" | "allowed" | "denied" | "error";
@@ -331,12 +332,17 @@ function readDispatchStatus(payload: Record<string, unknown>): DispatchStatus {
   const receipts = payload.receipts_status ?? payload.receipt_status ?? payload.receipts;
   return { id: String(payload.campaign_id ?? payload.dispatch_id ?? payload.id ?? ""), state: String(payload.state ?? payload.status ?? "queued").toLowerCase(), accepted: numberOrNull(payload.accepted_count ?? payload.accepted), rejected: numberOrNull(payload.rejected_count ?? payload.rejected), receipts: typeof receipts === "string" ? receipts : receipts && typeof receipts === "object" ? String((receipts as Record<string, unknown>).status ?? "processing") : null, error: payload.error ? String(payload.error) : null };
 }
-function readCampaignAudienceCount(payload: unknown): number {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("A API não retornou a contagem de usuários.");
-  const value = (payload as Record<string, unknown>).registered_non_premium_user_count;
-  const count = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : Number.NaN;
-  if (!Number.isSafeInteger(count) || count < 0) throw new Error("A API retornou uma contagem inválida de usuários.");
-  return count;
+function readCampaignAudienceCounts(payload: unknown): CampaignAudienceCounts {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("A API não retornou as contagens de usuários.");
+  const counts = payload as Record<string, unknown>;
+  const readCount = (value: unknown) => typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : Number.NaN;
+  const nonPremium = readCount(counts.non_premium_count);
+  const premium = readCount(counts.premium_count);
+  const total = nonPremium + premium;
+  if (!Number.isSafeInteger(nonPremium) || nonPremium < 0 || !Number.isSafeInteger(premium) || premium < 0 || !Number.isSafeInteger(total)) {
+    throw new Error("A API retornou contagens inválidas de usuários.");
+  }
+  return { nonPremium, premium, total };
 }
 async function apiFetch(path: string, session: Session, init: RequestInit = {}, forbiddenMessage = "Acesso não autorizado. Esta conta não está habilitada para o painel.") {
   const base = apiBaseUrl();
@@ -404,7 +410,7 @@ export default function Home() {
   const [selected, setSelected] = useState<Topic | null>(null); const [editedTitle, setEditedTitle] = useState(""); const [editedBody, setEditedBody] = useState("");
   const [dispatchRequest, setDispatchRequest] = useState<DispatchRequest | null>(null); const [dispatchBusy, setDispatchBusy] = useState(false); const [dispatchStatus, setDispatchStatus] = useState<DispatchStatus | null>(null); const [dispatchError, setDispatchError] = useState(""); const [checkingStatus, setCheckingStatus] = useState(false);
   const [showCampaignComposer, setShowCampaignComposer] = useState(false); const [campaignTitle, setCampaignTitle] = useState(PROMO_TITLE_SUGGESTIONS[0]); const [campaignBody, setCampaignBody] = useState(PROMO_BODY_TEMPLATES[0].body); const [campaignRequest, setCampaignRequest] = useState<CampaignRequest | null>(null); const [isCampaignDispatch, setIsCampaignDispatch] = useState(false);
-  const [campaignAudienceCount, setCampaignAudienceCount] = useState<number | null>(null); const [loadingCampaignAudienceCount, setLoadingCampaignAudienceCount] = useState(false); const [campaignAudienceCountError, setCampaignAudienceCountError] = useState("");
+  const [campaignAudienceCounts, setCampaignAudienceCounts] = useState<CampaignAudienceCounts | null>(null); const [loadingCampaignAudienceCounts, setLoadingCampaignAudienceCounts] = useState(false); const [campaignAudienceCountsError, setCampaignAudienceCountsError] = useState("");
   const currentSession = useRef<Session | null>(null); const statusAbort = useRef<AbortController | null>(null); const audienceCountAbort = useRef<AbortController | null>(null);
   const imageCache = useRef(new Map<string, ImageCacheEntry>()); const lastImageRefresh = useRef(imageRefresh);
 
@@ -575,15 +581,15 @@ export default function Home() {
     audienceCountAbort.current?.abort();
     const controller = new AbortController();
     audienceCountAbort.current = controller;
-    setCampaignAudienceCount(null); setLoadingCampaignAudienceCount(true); setCampaignAudienceCountError("");
+    setCampaignAudienceCounts(null); setLoadingCampaignAudienceCounts(true); setCampaignAudienceCountsError("");
     try {
-      const response = await apiFetch("/notifications/admin/campaigns/audience-count", activeSession, { signal: controller.signal });
-      const count = readCampaignAudienceCount(await response.json() as unknown);
-      if (audienceCountAbort.current === controller) setCampaignAudienceCount(count);
+      const response = await apiFetch("/countnp", activeSession, { signal: controller.signal });
+      const counts = readCampaignAudienceCounts(await response.json() as unknown);
+      if (audienceCountAbort.current === controller) setCampaignAudienceCounts(counts);
     } catch (error) {
-      if (audienceCountAbort.current === controller && !controller.signal.aborted) setCampaignAudienceCountError(error instanceof Error ? error.message : "Não foi possível carregar a contagem.");
+      if (audienceCountAbort.current === controller && !controller.signal.aborted) setCampaignAudienceCountsError(error instanceof Error ? error.message : "Não foi possível carregar as contagens.");
     } finally {
-      if (audienceCountAbort.current === controller) { audienceCountAbort.current = null; setLoadingCampaignAudienceCount(false); }
+      if (audienceCountAbort.current === controller) { audienceCountAbort.current = null; setLoadingCampaignAudienceCounts(false); }
     }
   }
   async function submitDispatch(request: DispatchRequest) {
@@ -714,7 +720,7 @@ export default function Home() {
               {PROMO_COUPONS.map((coupon) => <div className="campaign-preview-coupon" key={coupon}><strong>{coupon}</strong><span>7 dias grátis de Prisma Premium</span></div>)}
             </div>
           </section>
-          <div className="campaign-audiences campaign-audience-fixed"><p>Enviar para</p><div><strong>Usuários cadastrados sem Prisma Premium</strong><span>Somente contas registradas sem assinatura Premium ativa.</span></div><div className="campaign-audience-count" aria-live="polite">{loadingCampaignAudienceCount ? <span><i className="small-spinner" /> Carregando total de usuários…</span> : campaignAudienceCountError ? <><span className="campaign-audience-count-error" role="alert">{campaignAudienceCountError}</span><button type="button" className="text-button" onClick={() => void loadCampaignAudienceCount()}>Tentar novamente</button></> : campaignAudienceCount !== null ? <><strong>{campaignAudienceCount.toLocaleString("pt-BR")}</strong><span>usuários cadastrados sem Premium ativo</span></> : null}</div></div>
+          <div className="campaign-audiences campaign-audience-fixed"><p>Enviar para</p><div><strong>Usuários cadastrados sem Prisma Premium</strong><span>Somente contas registradas sem assinatura Premium ativa.</span></div><div className="campaign-audience-count" aria-live="polite">{loadingCampaignAudienceCounts ? <span><i className="small-spinner" /> Carregando contagens de usuários…</span> : campaignAudienceCountsError ? <><span className="campaign-audience-count-error" role="alert">{campaignAudienceCountsError}</span><button type="button" className="text-button" onClick={() => void loadCampaignAudienceCount()}>Tentar novamente</button></> : campaignAudienceCounts ? <div className="campaign-audience-stats"><div><strong>{campaignAudienceCounts.nonPremium.toLocaleString("pt-BR")}</strong><span>Sem Premium</span></div><div><strong>{campaignAudienceCounts.premium.toLocaleString("pt-BR")}</strong><span>Com Premium</span></div><div><strong>{campaignAudienceCounts.total.toLocaleString("pt-BR")}</strong><span>Total cadastrado</span></div></div> : null}</div></div>
           <div className="audience-note"><span className="audience-icon"><Icon name="bell" size={17} /></span><div><strong>Audiência verificada no servidor</strong><p>A API selecionará apenas contas sem Premium ativo; o painel não envia nem acessa dados de destinatários.</p></div></div>
           {dispatchError && <div className="inline-error dispatch-error" role="alert"><span>{dispatchError}</span>{campaignRequest && <button className="text-button" disabled={dispatchBusy} onClick={() => void submitCampaign(campaignRequest)}>Repetir a mesma solicitação</button>}</div>}
           <div className="modal-actions"><button className="button button-secondary" onClick={closeCampaignComposer} disabled={dispatchBusy}>Cancelar</button><button className="button button-primary" onClick={beginCampaign} disabled={dispatchBusy || Boolean(campaignRequest) || !campaignTitle.trim() || !campaignBody.trim() || campaignBody.length > BODY_LIMIT}>{dispatchBusy ? <><span className="small-spinner" /> Solicitando…</> : <>Revisar e enviar <Icon name="arrow" /></>}</button></div>

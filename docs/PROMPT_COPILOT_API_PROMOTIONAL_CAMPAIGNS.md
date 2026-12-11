@@ -16,21 +16,22 @@ Você está no repositório da API Spectrum do Prisma News. Implemente o suporte
 
 ## Contrato novo chamado pelo frontend
 
-### Consultar tamanho da audiência
+### Consultar contagem de usuários
 
-`GET /notifications/admin/campaigns/audience-count`
+`GET /countnp`
 
-O painel chama esta rota de forma assíncrona ao abrir o detalhamento da campanha, sem bloquear o carregamento inicial da página. Proteger com o mesmo guard admin server-side e contar, na fonte oficial de usuários e status Premium, contas registradas distintas sem Premium ativo. Não aceitar filtros/audiências definidos pelo cliente nem retornar dados pessoais ou a contagem de usuários Premium.
+O painel chama esta rota de forma assíncrona ao abrir o detalhamento da campanha, sem bloquear o carregamento inicial da página. Proteger exatamente como as demais rotas administrativas de notificações: exigir e validar `Authorization: Bearer <Supabase access token>`, extrair a identidade validada e confirmar `public.user_profiles.is_admin IS TRUE` no servidor antes da consulta. Retornar `401` para token ausente/inválido e `403` para usuário sem acesso; falhas do guard devem falhar fechadas. Contar, na fonte oficial de usuários e status Premium, contas registradas distintas. Os grupos Premium e sem Premium devem ser mutuamente exclusivos e cobrir todas as contas cadastradas. Não aceitar filtros definidos pelo cliente nem retornar dados pessoais.
 
 Resposta `200`:
 
 ```json
 {
-  "registered_non_premium_user_count": 123
+  "non_premium_count": 123,
+  "premium_count": 45
 }
 ```
 
-O número representa contas cadastradas sem Premium ativo, não destinatários garantidos: elegibilidade de dispositivos ativos, opt-outs e tokens é aplicada separadamente pelo envio da campanha. Respostas devem ser `Cache-Control: no-store`; autenticação/autorização seguem os requisitos administrativos abaixo.
+O painel exibe os dois valores e calcula o total cadastrado pela soma. A contagem sem Premium representa contas, não destinatários garantidos: elegibilidade de dispositivos ativos, opt-outs e tokens é aplicada separadamente pelo envio da campanha. Respostas devem ser `Cache-Control: no-store`; autenticação/autorização seguem os requisitos administrativos abaixo.
 
 ### Criar campanha
 
@@ -87,7 +88,7 @@ Proteger com o mesmo guard admin. Retornar apenas identificador, estado (`queued
 - Revalidar audiência e elegibilidade imediatamente antes do envio no worker, se a fila introduzir atraso, para reduzir envio a pessoas que fizeram upgrade ou registraram conta depois da criação. Não armazenar snapshots inseguros de tokens em payloads acessíveis ao painel.
 - `registered_non_premium`: derivar usuários registrados do banco e filtrar quem não tem Premium ativo segundo a regra oficial do app. Selecionar somente dispositivos ativos associados a esses usuários e respeitar preferências de push/opt-out existentes.
 - `anonymous_devices`: audiência bloqueada. Retornar HTTP 422 se solicitada até que o schema e as regras de privacidade permitam classificação confiável; não enviar para todos os dispositivos como fallback.
-- Não revelar no response quantos usuários Premium existem.
+- A rota administrativa `GET /countnp` pode retornar apenas as contagens agregadas solicitadas (`non_premium_count` e `premium_count`); os endpoints de campanha/status não devem expor contagens Premium nem dados individuais.
 - Nunca alterar o endpoint broadcast editorial existente para entender `audiences` ou aceitar segmentação enviada pelo cliente.
 
 ## Durabilidade, idempotência e operação

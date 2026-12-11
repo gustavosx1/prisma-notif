@@ -286,15 +286,20 @@
 .campaign-audience-fixed > div { display: grid; gap: 5px; }
 .campaign-audience-fixed > div strong { color: #111827; font-size: 13px; }
 .campaign-audience-fixed > div span { color: #6b7280; font-size: 11px; line-height: 1.5; }
-.campaign-audience-count { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 20px; }
+.campaign-audience-fixed > .campaign-audience-count { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 20px; }
 .campaign-audience-count > span { display: flex; align-items: center; gap: 7px; color: #6b7280; font-size: 11px; line-height: 1.5; }
-.campaign-audience-count > strong { color: #166534; font-size: 17px; font-variant-numeric: tabular-nums; }
 .campaign-audience-count > .campaign-audience-count-error { color: #b42318; }
 .campaign-audience-count .small-spinner { width: 12px; height: 12px; }
+.campaign-audience-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; width: 100%; }
+.campaign-audience-stats > div { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 9px; border: 1px solid #e5e7eb; border-radius: 9px; background: #fff; }
+.campaign-audience-fixed > .campaign-audience-count .campaign-audience-stats strong { color: #166534; font-size: 15px; font-variant-numeric: tabular-nums; }
+.campaign-audience-stats span { color: #6b7280; font-size: 10px; line-height: 1.35; }
 .dashboard-shell[data-theme="dark"] .campaign-audience-fixed > p,
-.dashboard-shell[data-theme="dark"] .campaign-audience-fixed > div strong { color: #f9fafb; }
+.dashboard-shell[data-theme="dark"] .campaign-audience-fixed > div:not(.campaign-audience-count) strong { color: #f9fafb; }
 .dashboard-shell[data-theme="dark"] .campaign-audience-fixed > div span { color: #a1a1aa; }
-.dashboard-shell[data-theme="dark"] .campaign-audience-fixed > .campaign-audience-count > strong { color: #86efac; }
+.dashboard-shell[data-theme="dark"] .campaign-audience-stats > div { border-color: #4b5563; background: #111827; }
+.dashboard-shell[data-theme="dark"] .campaign-audience-fixed > .campaign-audience-count .campaign-audience-stats strong { color: #86efac; }
+.dashboard-shell[data-theme="dark"] .campaign-audience-stats span { color: #a1a1aa; }
 .dashboard-shell[data-theme="dark"] .campaign-audience-count > .campaign-audience-count-error { color: #fca5a5; }
 .dashboard-shell[data-theme="dark"] .campaign-notification-preview { border-color: #4b5563; background: #111827; }
 .dashboard-shell[data-theme="dark"] .campaign-preview-label,
