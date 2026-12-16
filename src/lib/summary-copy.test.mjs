@@ -23,3 +23,17 @@ test("successive summaries use different openings", () => {
     previous = copy.opening;
   }
 });
+
+test("each opening includes a news emoji and remains a short single line", (t) => {
+  const random = t.mock.method(Math, "random");
+  const openings = new Set();
+  for (let i = 0; i < 8; i++) {
+    random.mock.mockImplementation(() => i / 8);
+    const { opening } = createSummaryCopy("Resumo", "Rodapé", "#noticias", null);
+    assert.match(opening, /^(📰|🗞️) /u);
+    assert.ok(opening.length <= 80);
+    assert.doesNotMatch(opening, /[\r\n]/);
+    openings.add(opening);
+  }
+  assert.equal(openings.size, 8);
+});
