@@ -7,6 +7,7 @@ import gustaPhoto from "../../assets/foto-gusta.png";
 import type { Session } from "@supabase/supabase-js";
 import { getSupabaseBrowserClient } from "@/lib/supabase";
 import { readTopicSources } from "@/lib/topic-sources";
+import { createSummaryCopy } from "@/lib/summary-copy";
 import { TopicCoverage } from "./topic-coverage";
 
 type SpectrumCounts = { left: number; center: number; right: number };
@@ -413,6 +414,7 @@ export default function Home() {
   const [campaignAudienceCounts, setCampaignAudienceCounts] = useState<CampaignAudienceCounts | null>(null); const [loadingCampaignAudienceCounts, setLoadingCampaignAudienceCounts] = useState(false); const [campaignAudienceCountsError, setCampaignAudienceCountsError] = useState("");
   const currentSession = useRef<Session | null>(null); const statusAbort = useRef<AbortController | null>(null); const audienceCountAbort = useRef<AbortController | null>(null);
   const imageCache = useRef(new Map<string, ImageCacheEntry>()); const lastImageRefresh = useRef(imageRefresh);
+  const lastSummaryOpening = useRef<string | null>(null);
 
   useEffect(() => {
     const savedTheme = window.localStorage.getItem("prisma-notif:theme");
@@ -644,7 +646,12 @@ export default function Home() {
     }
   }
   async function copyTopicField(topic: Topic, field: "title" | "summary") {
-    const value = field === "title" ? topic.title : `${topic.summary}\n\n${SUMMARY_COPY_FOOTER}\n\n${createTopicHashtags(topic.title, topic.summary)}`;
+    let value = topic.title;
+    if (field === "summary") {
+      const copy = createSummaryCopy(topic.summary, SUMMARY_COPY_FOOTER, createTopicHashtags(topic.title, topic.summary), lastSummaryOpening.current);
+      lastSummaryOpening.current = copy.opening;
+      value = copy.text;
+    }
     if (!value) return;
     try {
       await navigator.clipboard.writeText(value);
